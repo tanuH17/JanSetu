@@ -36,6 +36,14 @@ import {
   Building2,
 } from 'lucide-react';
 
+function formatAge(dateStr) {
+  if (!dateStr) return '—';
+  const diffDays = Math.floor((Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return '1 day ago';
+  return `${diffDays} days ago`;
+}
+
 export default function RepresentativeDashboard() {
   const { user, profile } = useAuth();
   const [complaints, setComplaints] = useState([]);
@@ -378,32 +386,49 @@ export default function RepresentativeDashboard() {
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="bg-slate-50 text-slate-700 font-bold uppercase tracking-wider border-b border-slate-200">
                 <tr>
-                  <th className="p-3">Tracking ID</th>
-                  <th className="p-3">Title / Grievance</th>
+                  <th className="p-3">Priority &amp; Age</th>
+                  <th className="p-3">Reference / Title</th>
                   <th className="p-3">Category</th>
                   <th className="p-3">Assigned Department</th>
                   <th className="p-3">Status</th>
                   <th className="p-3">Support</th>
-                  <th className="p-3">Reported On</th>
-                  <th className="p-3">Actions</th>
+                  <th className="p-3">Quick Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredComplaints.map((item) => (
                   <tr key={item.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-3">
-                      <span className="font-mono text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
-                        {item.tracking_id || item.id.slice(0, 8)}
-                      </span>
+                    <td className="p-3 whitespace-nowrap">
+                      <div className="flex flex-col gap-1 items-start">
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border ${
+                            item.priority === 'urgent' || item.priority === 'high'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : item.priority === 'low'
+                              ? 'bg-slate-100 text-slate-600 border-slate-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {item.priority || 'Medium'}
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          {formatAge(item.created_at)}
+                        </span>
+                      </div>
                     </td>
-                    <td className="p-3 font-semibold text-slate-900 max-w-[200px]">
-                      <button
-                        onClick={() => setDetailsComplaint(item)}
-                        className="text-left hover:text-blue-600 line-clamp-1 cursor-pointer font-semibold"
-                        title="Click to view complaint details"
-                      >
-                        {item.title}
-                      </button>
+                    <td className="p-3 font-semibold text-slate-900 max-w-[220px]">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="font-mono text-[10px] font-bold text-blue-700">
+                          {item.tracking_id || item.id.slice(0, 8)}
+                        </span>
+                        <button
+                          onClick={() => setDetailsComplaint(item)}
+                          className="text-left hover:text-blue-600 line-clamp-1 cursor-pointer font-bold text-xs"
+                          title="Click to view complaint details"
+                        >
+                          {item.title}
+                        </button>
+                      </div>
                     </td>
                     <td className="p-3 text-slate-500">{item.category || '—'}</td>
                     <td className="p-3">
@@ -424,14 +449,13 @@ export default function RepresentativeDashboard() {
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleDateString()}</td>
                     <td className="p-3">
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => { setSelectedComplaint(item); setUpdateModalOpen(true); }}
-                          className="px-2.5 py-1 rounded-lg text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-2xs transition-colors cursor-pointer"
                         >
-                          Review &amp; Route
+                          Update &amp; Respond
                         </button>
                         <button
                           onClick={() => setDetailsComplaint(item)}

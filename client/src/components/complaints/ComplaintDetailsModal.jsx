@@ -11,6 +11,7 @@ import {
   StickyNote,
   ExternalLink,
   Image,
+  Phone,
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import { resolvePrivateMediaUrl } from '../../lib/media';
@@ -22,6 +23,14 @@ const TIMELINE_STEPS = [
   { key: 'in_progress', label: 'In Progress', description: 'Active field investigation or repair in progress.' },
   { key: 'resolved', label: 'Resolved', description: 'Action taken and documented.' },
 ];
+
+const STATUS_NEXT_STEPS = {
+  submitted: 'Municipal routing desk will allocate this ticket to an executive field engineer within 24 hours.',
+  under_review: 'A junior engineer or local supervisor has been assigned to inspect the coordinates.',
+  in_progress: 'Physical civil/electrical repair or sanitation team is actively deployed on site.',
+  resolved: 'Department has recorded resolution. If unsatisfied, you can reach out to your ward representative.',
+  rejected: 'Ticket concluded. Refer to department remarks below or visit your local ward office.',
+};
 
 const STATUS_STEP_INDEX = {
   submitted: 0,
@@ -214,6 +223,12 @@ export default function ComplaintDetailsModal({ isOpen, onClose, complaint }) {
                 />
               ))}
             </div>
+
+            {/* Next Step in Workflow */}
+            <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 text-xs text-blue-900">
+              <span className="font-bold block mb-0.5">Next Step in Workflow:</span>
+              <p className="text-blue-800">{STATUS_NEXT_STEPS[complaint.status] || 'Processing by departmental team.'}</p>
+            </div>
           </div>
 
           {/* Complainant Issue Description */}
@@ -307,6 +322,17 @@ export default function ComplaintDetailsModal({ isOpen, onClose, complaint }) {
               <InfoRow icon={FileText} label="Category" value={complaint.category} />
               <InfoRow icon={MapPin} label="Location" value={`${complaint.landmark || ''}, ${complaint.constituency || ''}, ${complaint.district || ''}`} />
               <InfoRow icon={CalendarDays} label="Reported On" value={new Date(complaint.created_at).toLocaleDateString()} />
+            </div>
+          </div>
+
+          {/* Help & Support Desk */}
+          <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900 flex items-start gap-2.5">
+            <Phone className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold block">Need Help or Escalation?</span>
+              <p className="text-amber-800 text-[11px] mt-0.5">
+                Contact the Civic Grievance Helpline at <strong>1800-425-0012</strong> or your local constituency representative office.
+              </p>
             </div>
           </div>
         </div>

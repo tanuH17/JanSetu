@@ -63,6 +63,7 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState(null);
   const [submittedData, setSubmittedData] = useState(null);
+  const [isReviewing, setIsReviewing] = useState(false);
   const [copied, setCopied] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -284,7 +285,11 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
     e.preventDefault();
     setServerError(null);
 
-    if (!validate()) return;
+    if (!isReviewing) {
+      if (!validate()) return;
+      setIsReviewing(true);
+      return;
+    }
 
     if (!isSupabaseConfigured) {
       setServerError('Supabase is not configured. Please check your environment configuration.');
@@ -382,6 +387,7 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
 
   const handleResetForAnother = () => {
     setSubmittedData(null);
+    setIsReviewing(false);
     setServerError(null);
     setErrors({});
     removeAttachment();
@@ -493,6 +499,83 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
                 className="flex-1 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 cursor-pointer"
               >
                 View in My Complaints
+              </button>
+            </div>
+          </div>
+        ) : isReviewing ? (
+          /* Step 2: Review & Preview Before Final Submission */
+          <div className="py-4 space-y-4">
+            <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+              <span className="font-bold block mb-0.5">Please Review Your Request</span>
+              Verify your information and landmark details before sending them directly to the department desk.
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Title</span>
+                <p className="font-bold text-slate-900 text-sm">{formData.title}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Category</span>
+                  <p className="font-semibold text-slate-800">{formData.category}</p>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Constituency</span>
+                  <p className="font-semibold text-slate-800">{formData.constituency}, {formData.district}</p>
+                </div>
+              </div>
+
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Location Landmark</span>
+                <p className="text-slate-800 font-medium">📍 {formData.landmark}</p>
+                {formData.latitude && formData.longitude && (
+                  <p className="text-[10px] text-emerald-700 font-mono mt-0.5">GPS: {formData.latitude}, {formData.longitude}</p>
+                )}
+              </div>
+
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Description</span>
+                <p className="text-slate-700 whitespace-pre-wrap leading-relaxed">{formData.description}</p>
+              </div>
+
+              {attachmentPreview && (
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Attached Evidence</span>
+                  {attachmentType === 'video' ? (
+                    <video src={attachmentPreview} controls className="w-24 h-16 object-cover rounded-lg border border-slate-200" />
+                  ) : (
+                    <img src={attachmentPreview} alt="Evidence thumbnail" className="w-20 h-20 object-cover rounded-lg border border-slate-200" />
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Buttons for Review step */}
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setIsReviewing(false)}
+                disabled={submitting}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer"
+              >
+                ← Edit Details
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={submitting}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Confirming &amp; Submitting…</span>
+                  </>
+                ) : (
+                  <span>Confirm &amp; Submit Request →</span>
+                )}
               </button>
             </div>
           </div>
@@ -733,10 +816,10 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
                 {submitting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Registering Grievance…</span>
+                    <span>Checking Details…</span>
                   </>
                 ) : (
-                  <span>Submit Grievance</span>
+                  <span>Review Request →</span>
                 )}
               </button>
             </div>
