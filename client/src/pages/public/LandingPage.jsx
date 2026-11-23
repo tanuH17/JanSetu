@@ -320,7 +320,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* 3. TWO UNMISTAKABLE ROLES SECTION (Citizen vs Representative with Separate Registration) */}
+      {/* 3. THREE DEDICATED ROLES SECTION (Citizen, Representative, and Department Portals) */}
       <section id="roles" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
           <span className="text-xs font-bold text-blue-600 uppercase tracking-wider">
@@ -334,9 +334,9 @@ export default function LandingPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mx-auto">
           {/* Role 1: Citizen Card */}
-          <div className="bg-white rounded-3xl p-7 border-2 border-emerald-500/20 shadow-xs flex flex-col justify-between hover:border-emerald-500/40 transition-colors">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-emerald-500/20 shadow-xs flex flex-col justify-between hover:border-emerald-500/40 transition-colors">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="w-12 h-12 rounded-2xl bg-emerald-100/70 text-emerald-700 flex items-center justify-center font-bold">
@@ -357,15 +357,15 @@ export default function LandingPage() {
               <ul className="space-y-2 text-xs text-slate-600 pt-1">
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Submit grievances directly with photo evidence</span>
+                  <span>Submit grievances with photo evidence</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Real-time tracking with ticket reference numbers</span>
+                  <span>Real-time tracking with ticket reference #</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Community upvoting for high-priority local repairs</span>
+                  <span>Community upvoting for high-priority repairs</span>
                 </li>
               </ul>
             </div>
@@ -387,7 +387,7 @@ export default function LandingPage() {
           </div>
 
           {/* Role 2: Representative Card */}
-          <div className="bg-white rounded-3xl p-7 border-2 border-blue-500/20 shadow-xs flex flex-col justify-between hover:border-blue-500/40 transition-colors">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-blue-500/20 shadow-xs flex flex-col justify-between hover:border-blue-500/40 transition-colors">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="w-12 h-12 rounded-2xl bg-blue-100/70 text-blue-700 flex items-center justify-center font-bold">
@@ -408,15 +408,15 @@ export default function LandingPage() {
               <ul className="space-y-2 text-xs text-slate-600 pt-1">
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Constituency-wide task queue &amp; priority tracking</span>
+                  <span>Constituency-wide task queue &amp; priority</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Official public notices &amp; civic survey launches</span>
+                  <span>Official public notices &amp; survey launches</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>Enforce departmental accountability and timelines</span>
+                  <span>Enforce departmental accountability</span>
                 </li>
               </ul>
             </div>
@@ -429,20 +429,58 @@ export default function LandingPage() {
                 {t.representativeSignIn}
               </Link>
               <div className="p-2 text-center text-[11px] text-slate-400">
-                Official accounts are provisioned via administrative security policy.
+                Official accounts are provisioned via administrative policy.
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Small Footer link for Department Officials */}
-        <div className="text-center pt-6">
-          <Link
-            to="/department/sign-in"
-            className="text-xs font-semibold text-slate-500 hover:text-slate-800 hover:underline"
-          >
-            Are you a municipal or PWD department engineer? Access Department Workdesk →
-          </Link>
+          {/* Role 3: Department Official Card */}
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-indigo-500/20 shadow-xs flex flex-col justify-between hover:border-indigo-500/40 transition-colors">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-100/70 text-indigo-700 flex items-center justify-center font-bold">
+                  <Building2 className="w-6 h-6" />
+                </div>
+                <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 px-3 py-1 rounded-full border border-indigo-200">
+                  Municipal, PWD &amp; Engineers
+                </span>
+              </div>
+
+              <div>
+                <h3 className="text-xl font-bold text-slate-900">Department Portal</h3>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Workdesk for municipal engineers, electricity, water, and sanitation teams to resolve complaints and update ticket status.
+                </p>
+              </div>
+
+              <ul className="space-y-2 text-xs text-slate-600 pt-1">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Live field workdesk sorted by ward &amp; urgency</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Update ticket status &amp; attach resolution proof</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Coordinate with representatives &amp; citizens</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="pt-6 mt-6 border-t border-slate-100 space-y-2">
+              <Link
+                to="/department/sign-in"
+                className="w-full inline-flex items-center justify-center px-5 py-3 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-xs transition-colors"
+              >
+                {t.departmentSignIn}
+              </Link>
+              <div className="p-2 text-center text-[11px] text-slate-400">
+                Department official credentials required for workdesk access.
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
