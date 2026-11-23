@@ -188,13 +188,13 @@ export default function CreateProjectModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) onClose();
       }}
     >
       <div
-        className="relative bg-white rounded-3xl shadow-xl border border-slate-200 max-w-lg w-full p-6 animate-in fade-in zoom-in-95 duration-150"
+        className="relative bg-white rounded-3xl shadow-xl border border-slate-200 max-w-lg w-full p-5 sm:p-6 animate-in fade-in zoom-in-95 duration-150 my-auto sm:my-8 max-h-[92vh] flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-labelledby="proj-modal-title"
@@ -224,7 +224,7 @@ export default function CreateProjectModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4 overflow-y-auto pr-1 flex-1" noValidate>
           {error && <Alert type="error" message={error} onClose={() => setError(null)} />}
           {success && (
             <Alert

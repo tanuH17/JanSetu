@@ -76,13 +76,13 @@ export default function SchemesModal({ isOpen, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="relative bg-white rounded-3xl shadow-xl border border-slate-200 max-w-2xl w-full p-6 animate-in fade-in zoom-in-95 duration-150 my-8"
+        className="relative bg-white rounded-3xl shadow-xl border border-slate-200 max-w-2xl w-full p-4 sm:p-6 animate-in fade-in zoom-in-95 duration-150 my-auto sm:my-8 max-h-[92vh] flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-labelledby="schemes-modal-title"

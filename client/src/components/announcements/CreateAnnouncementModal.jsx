@@ -93,11 +93,11 @@ export default function CreateAnnouncementModal({ isOpen, onClose, onCreated, co
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={(e) => { if (e.target === e.currentTarget) handleClose(); }}
     >
       <div
-        className="relative bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full animate-in fade-in zoom-in-95 duration-150"
+        className="relative bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full animate-in fade-in zoom-in-95 duration-150 my-auto sm:my-8 max-h-[92vh] flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-labelledby="ann-modal-title"

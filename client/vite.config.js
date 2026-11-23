@@ -8,4 +8,8 @@ export default defineConfig({
     tailwindcss(),
     react()
   ],
+  server: {
+    host: true, // Listen on all network addresses (0.0.0.0) for phone LAN testing
+    port: 5173,
+  },
 })

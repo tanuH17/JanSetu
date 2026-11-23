@@ -406,9 +406,9 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
       <div
-        className="relative bg-white rounded-3xl shadow-xl border border-slate-200 max-w-xl w-full p-6 sm:p-7 animate-in fade-in zoom-in-95 duration-150 my-8"
+        className="relative bg-white rounded-3xl shadow-xl border border-slate-200 max-w-xl w-full p-5 sm:p-7 animate-in fade-in zoom-in-95 duration-150 my-auto sm:my-8 max-h-[92vh] flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-labelledby="lodge-complaint-title"
@@ -580,7 +580,7 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4 pt-4" noValidate>
+          <form onSubmit={handleSubmit} className="space-y-4 pt-4 overflow-y-auto pr-1 flex-1" noValidate>
             {serverError && <Alert type="error" message={serverError} onClose={() => setServerError(null)} />}
             {errors.auth && <Alert type="error" message={errors.auth} />}
 

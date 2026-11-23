@@ -91,21 +91,27 @@ export default function TrackRequestModal({ isOpen, onClose }) {
         return;
       }
 
-      // Query database
-      const { data, error } = await supabase
+      // Query database safely using tracking_id or uuid id
+      let queryBuilder = supabase
         .from('complaints')
-        .select('*, departments(name, code)')
-        .or(`reference_number.ilike.%${query}%,id.eq.${query.length === 36 ? query : '00000000-0000-0000-0000-000000000000'}`)
-        .limit(1)
-        .maybeSingle();
+        .select('*, departments(name, code)');
+
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query);
+      if (isUuid) {
+        queryBuilder = queryBuilder.or(`tracking_id.ilike.%${query}%,id.eq.${query}`);
+      } else {
+        queryBuilder = queryBuilder.ilike('tracking_id', `%${query}%`);
+      }
+
+      const { data, error } = await queryBuilder.limit(1).maybeSingle();
 
       if (error) throw error;
 
       if (!data) {
-        setErrorMsg(`No active request found matching "${query}". Please check the reference number.`);
+        setErrorMsg(`No active request found matching "${query}". If you submitted this complaint, please ensure you are signed in to your account, or verify the tracking code.`);
       } else {
         setResult({
-          reference_no: data.reference_number || data.id.slice(0, 8).toUpperCase(),
+          reference_no: data.tracking_id || data.id.slice(0, 8).toUpperCase(),
           title: data.title,
           category: data.category || 'Civic Grievance',
           department: data.departments?.name || 'Municipal Operations',

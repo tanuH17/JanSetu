@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
@@ -27,6 +27,9 @@ import {
   BookOpen,
   Users,
   ShieldAlert,
+  Search,
+  Filter,
+  ChevronRight,
 } from 'lucide-react';
 
 export default function CitizenDashboard() {
@@ -38,6 +41,10 @@ export default function CitizenDashboard() {
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dataError, setDataError] = useState(null);
+
+  // Search and filter for citizen's own complaints
+  const [complaintSearch, setComplaintSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
 
   const [lodgeModalOpen, setLodgeModalOpen] = useState(false);
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
@@ -51,6 +58,21 @@ export default function CitizenDashboard() {
   const citizenName = profile?.full_name || user?.email?.split('@')[0] || 'Citizen';
   const constituency = profile?.constituency || '';
   const district = profile?.district || '';
+
+  // Filter complaints based on search query and status tab
+  const filteredMyComplaints = useMemo(() => {
+    return complaints.filter((item) => {
+      const matchesStatus = statusFilter === 'all' || item.status === statusFilter;
+      const q = complaintSearch.toLowerCase().trim();
+      const matchesSearch =
+        !q ||
+        item.title?.toLowerCase().includes(q) ||
+        item.description?.toLowerCase().includes(q) ||
+        item.tracking_id?.toLowerCase().includes(q) ||
+        item.category?.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [complaints, statusFilter, complaintSearch]);
 
   // Load database data
   useEffect(() => {
@@ -319,7 +341,7 @@ export default function CitizenDashboard() {
       </div>
 
       {/* 4. My Complaints Section */}
-      <section id="my-complaints" className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-6">
+      <section id="my-complaints" className="bg-white rounded-3xl p-5 sm:p-8 border border-slate-200/80 shadow-xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div>
             <h2 className="text-lg font-bold text-slate-900">My Registered Complaints</h2>
@@ -331,15 +353,65 @@ export default function CitizenDashboard() {
           <button
             onClick={() => setLodgeModalOpen(true)}
             type="button"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-xs cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-xs cursor-pointer self-start sm:self-auto min-h-[44px]"
           >
             <PlusCircle className="w-4 h-4" />
             <span>Lodge Complaint</span>
           </button>
         </div>
 
+        {/* Search & Status Filters */}
+        {complaints.length > 0 && (
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              {/* Search Bar */}
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  value={complaintSearch}
+                  onChange={(e) => setComplaintSearch(e.target.value)}
+                  placeholder="Search by title, description, or tracking ID..."
+                  className="w-full pl-10 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+                />
+                {complaintSearch && (
+                  <button
+                    onClick={() => setComplaintSearch('')}
+                    className="absolute right-3 top-2.5 text-xs text-slate-400 hover:text-slate-600"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              {/* Status Filter Tabs */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+                {[
+                  { id: 'all', label: `All (${complaints.length})` },
+                  { id: 'submitted', label: 'Submitted' },
+                  { id: 'in_progress', label: 'In Progress' },
+                  { id: 'resolved', label: 'Resolved' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      statusFilter === tab.id
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {loading ? (
-          <p className="text-sm text-slate-500">Loading your complaints…</p>
+          <p className="text-sm text-slate-500 py-6 text-center">Loading your complaints…</p>
         ) : complaints.length === 0 ? (
           <EmptyState
             icon={FileText}
@@ -348,31 +420,57 @@ export default function CitizenDashboard() {
             actionLabel="Lodge a Civic Issue"
             onAction={() => setLodgeModalOpen(true)}
           />
+        ) : filteredMyComplaints.length === 0 ? (
+          <div className="text-center py-10 bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+            <Search className="w-6 h-6 text-slate-400 mx-auto" />
+            <p className="text-xs font-semibold text-slate-700">No complaints matching your search/filter.</p>
+            <button
+              onClick={() => {
+                setComplaintSearch('');
+                setStatusFilter('all');
+              }}
+              className="text-xs font-bold text-blue-600 hover:underline"
+            >
+              Reset Filters
+            </button>
+          </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {complaints.map((item) => (
+          <div className="space-y-2.5">
+            {filteredMyComplaints.map((item) => (
               <div
                 key={item.id}
-                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 rounded-xl px-2 -mx-2 transition-colors"
+                className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-blue-400 hover:shadow-xs transition-all cursor-pointer flex items-center justify-between gap-3 min-h-[56px]"
                 onClick={() => setSelectedComplaint(item)}
                 title="Click to view complaint details and timeline"
               >
-                <div className="space-y-1">
+                <div className="space-y-1.5 flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-sm text-slate-900">{item.title}</span>
+                    <span className="font-bold text-sm text-slate-900 truncate max-w-[240px] sm:max-w-md">
+                      {item.title}
+                    </span>
                     {item.tracking_id && (
-                      <span className="font-mono text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md">
+                      <span className="font-mono text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md shrink-0">
                         {item.tracking_id}
                       </span>
                     )}
                     <StatusBadge status={item.status} />
                   </div>
-                  <p className="text-xs text-slate-500 line-clamp-2">{item.description}</p>
-                  <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-1">
-                    <span>Department: {item.departments?.name || 'Assigned Division'}</span>
+                  <p className="text-xs text-slate-500 line-clamp-1">{item.description}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 pt-0.5">
+                    <span>{item.departments?.name || item.category || 'Assigned Division'}</span>
                     <span>•</span>
-                    <span>Date: {new Date(item.created_at).toLocaleDateString()}</span>
+                    <span>{new Date(item.created_at).toLocaleDateString()}</span>
+                    {item.landmark && (
+                      <>
+                        <span>•</span>
+                        <span className="truncate max-w-[150px]">{item.landmark}</span>
+                      </>
+                    )}
                   </div>
+                </div>
+
+                <div className="text-slate-400 shrink-0 pl-2">
+                  <ChevronRight className="w-5 h-5 text-slate-400" />
                 </div>
               </div>
             ))}

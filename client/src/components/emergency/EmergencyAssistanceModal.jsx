@@ -123,13 +123,13 @@ export default function EmergencyAssistanceModal({ isOpen, onClose, onHazardRepo
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) onClose();
       }}
     >
       <div
-        className="relative bg-white rounded-3xl shadow-2xl border border-rose-200 max-w-lg w-full p-6 animate-in fade-in zoom-in-95 duration-150"
+        className="relative bg-white rounded-3xl shadow-2xl border border-rose-200 max-w-lg w-full p-5 sm:p-6 animate-in fade-in zoom-in-95 duration-150 my-auto sm:my-8 max-h-[92vh] flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-labelledby="emergency-title"
@@ -228,7 +228,7 @@ export default function EmergencyAssistanceModal({ isOpen, onClose, onHazardRepo
 
         {/* Tab 2: Report Urgent Hazard */}
         {activeTab === 'report' && (
-          <div className="mt-4 space-y-4">
+          <div className="mt-4 space-y-4 max-h-80 overflow-y-auto pr-1">
             {reportedTicket ? (
               <div className="text-center py-6 space-y-3">
                 <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
