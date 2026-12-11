@@ -1,14 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { ROLES } from '../../lib/constants';
+import { ROLES, DEFAULT_PRIORITY_THRESHOLDS, calculateDynamicPriority } from '../../lib/constants';
+import { resolvePublicProjectMediaUrl } from '../../lib/media';
 import RoleBadge from '../../components/common/RoleBadge';
 import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
 import Alert from '../../components/common/Alert';
 import LodgeComplaintModal from '../../components/complaints/LodgeComplaintModal';
 import ComplaintDetailsModal from '../../components/complaints/ComplaintDetailsModal';
+import ProjectDetailsModal from '../../components/projects/ProjectDetailsModal';
 import SurveyPollWidget from '../../components/surveys/SurveyPollWidget';
 import SchemesModal from '../../components/common/SchemesModal';
 import EmergencyAssistanceModal from '../../components/emergency/EmergencyAssistanceModal';
@@ -27,6 +29,7 @@ import {
   BookOpen,
   Users,
   ShieldAlert,
+  Check,
 } from 'lucide-react';
 
 export default function CitizenDashboard() {
@@ -34,6 +37,7 @@ export default function CitizenDashboard() {
   const [complaints, setComplaints] = useState([]);
   const [communityComplaints, setCommunityComplaints] = useState([]);
   const [upvotes, setUpvotes] = useState({}); // { complaint_id: { count: number, userVoted: boolean } }
+  const [priorityThresholds, setPriorityThresholds] = useState(DEFAULT_PRIORITY_THRESHOLDS);
   const [projects, setProjects] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +46,7 @@ export default function CitizenDashboard() {
   const [lodgeModalOpen, setLodgeModalOpen] = useState(false);
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
+  const [selectedProject, setSelectedProject] = useState(null);
   const [schemesModalOpen, setSchemesModalOpen] = useState(false);
 
   const handleComplaintSubmitted = (newComplaint) => {
@@ -63,36 +68,54 @@ export default function CitizenDashboard() {
       }
 
       try {
+        // 0. Fetch configurable priority thresholds
+        const { data: cfgData } = await supabase
+          .from('priority_config')
+          .select('low_min, medium_min, high_min, urgent_min')
+          .eq('id', 'default')
+          .maybeSingle();
+        if (mounted && cfgData) {
+          setPriorityThresholds(cfgData);
+        }
+
         // 1. Fetch citizen's own complaints
         const { data: complaintsData, error: complaintsError } = await supabase
           .from('complaints')
           .select('*, departments(name, code)')
           .eq('citizen_id', user.id)
+          .order('support_count', { ascending: false })
           .order('created_at', { ascending: false });
         if (complaintsError) throw complaintsError;
 
-        // 2. Fetch community complaints in their constituency/district
+        // 2. Fetch community complaints in their constituency/district (ordered by support count)
         const { data: commData, error: communityError } = await supabase
           .from('public_complaint_feed')
           .select('*')
+          .order('support_count', { ascending: false })
           .order('created_at', { ascending: false })
-          .limit(10);
+          .limit(20);
         if (communityError) throw communityError;
 
-        // 3. Fetch upvote counts for community complaints
-        if (commData && commData.length > 0) {
-          const ids = commData.map((c) => c.id);
+        // 3. Fetch upvote counts for community + own complaints
+        const allIds = Array.from(
+          new Set([...(commData || []).map((c) => c.id), ...(complaintsData || []).map((c) => c.id)])
+        );
+        if (allIds.length > 0) {
           const upvoteMap = {};
-          ids.forEach((id) => {
+          allIds.forEach((id) => {
             upvoteMap[id] = { count: 0, userVoted: false };
           });
-          const { data: voteCounts, error: voteError } = await supabase.rpc('get_complaint_upvote_counts', { p_complaint_ids: ids });
+          const { data: voteCounts, error: voteError } = await supabase.rpc('get_complaint_upvote_counts', { p_complaint_ids: allIds.slice(0, 100) });
           if (voteError) throw voteError;
-          (voteCounts || []).forEach((row) => { upvoteMap[row.complaint_id] = { count: Number(row.vote_count), userVoted: row.viewer_has_voted }; });
+          (voteCounts || []).forEach((row) => {
+            upvoteMap[row.complaint_id] = { count: Number(row.vote_count), userVoted: row.viewer_has_voted };
+          });
           if (mounted) {
             setUpvotes(upvoteMap);
-            setCommunityComplaints(commData);
+            setCommunityComplaints(commData || []);
           }
+        } else if (mounted) {
+          setCommunityComplaints(commData || []);
         }
 
         // 4. Fetch public projects in their district
@@ -158,6 +181,31 @@ export default function CitizenDashboard() {
   const submittedCount = complaints.filter((c) => c.status === 'submitted').length;
   const inProgressCount = complaints.filter((c) => ['assigned', 'in_progress', 'under_review'].includes(c.status)).length;
   const resolvedCount = complaints.filter((c) => c.status === 'resolved').length;
+
+  // Sorted community complaints by unique citizen support count descending
+  const sortedCommunityComplaints = useMemo(() => {
+    return [...communityComplaints].sort((a, b) => {
+      const countA = upvotes[a.id]?.count ?? a.support_count ?? 0;
+      const countB = upvotes[b.id]?.count ?? b.support_count ?? 0;
+      if (countB !== countA) return countB - countA;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+  }, [communityComplaints, upvotes]);
+
+  // Deduplicated Ward complaints with dynamically computed support-based priority for map
+  const allWardComplaints = useMemo(() => {
+    const map = new Map();
+    complaints.forEach((c) => map.set(c.id, c));
+    communityComplaints.forEach((c) => map.set(c.id, c));
+    return Array.from(map.values()).map((c) => {
+      const supportCount = upvotes[c.id]?.count ?? c.support_count ?? 0;
+      return {
+        ...c,
+        support_count: supportCount,
+        priority: calculateDynamicPriority(c, supportCount, priorityThresholds),
+      };
+    });
+  }, [complaints, communityComplaints, upvotes, priorityThresholds]);
 
   return (
     <div className="space-y-8">
@@ -366,6 +414,26 @@ export default function CitizenDashboard() {
                       </span>
                     )}
                     <StatusBadge status={item.status} />
+                    {item.status === 'resolved' ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        Resolved
+                      </span>
+                    ) : (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          item.priority === 'urgent'
+                            ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                            : item.priority === 'high'
+                            ? 'bg-orange-100 text-orange-800 border border-orange-200'
+                            : item.priority === 'medium'
+                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}
+                      >
+                        {item.priority}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-500 line-clamp-2">{item.description}</p>
                   <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-1">
@@ -394,12 +462,13 @@ export default function CitizenDashboard() {
           </div>
         </div>
 
-        {communityComplaints.length === 0 ? (
+        {sortedCommunityComplaints.length === 0 ? (
           <p className="text-xs text-slate-400 py-4 text-center">No community issues logged in this ward yet.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {communityComplaints.map((item) => {
-              const upvoteState = upvotes[item.id] || { count: 0, userVoted: false };
+            {sortedCommunityComplaints.map((item) => {
+              const upvoteState = upvotes[item.id] || { count: item.support_count || 0, userVoted: false };
+              const dynamicPriority = calculateDynamicPriority(item, upvoteState.count, priorityThresholds);
 
               return (
                 <div
@@ -410,7 +479,29 @@ export default function CitizenDashboard() {
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="text-xs font-bold text-slate-900 line-clamp-1">{item.title}</h3>
-                      <StatusBadge status={item.status} />
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        {item.status === 'resolved' ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            Resolved
+                          </span>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              dynamicPriority === 'urgent'
+                                ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                : dynamicPriority === 'high'
+                                ? 'bg-orange-100 text-orange-800 border border-orange-200'
+                                : dynamicPriority === 'medium'
+                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            }`}
+                          >
+                            {dynamicPriority}
+                          </span>
+                        )}
+                        <StatusBadge status={item.status} />
+                      </div>
                     </div>
                     <p className="text-[11px] text-slate-600 line-clamp-2">{item.description}</p>
                     <div className="text-[10px] text-slate-400 flex items-center gap-2">
@@ -448,7 +539,7 @@ export default function CitizenDashboard() {
       {/* 5.5. Constituency Geographical Heatmap */}
       <section id="ward-heatmap-section">
         <ConstituencyHeatmap
-          complaints={communityComplaints.length > 0 ? communityComplaints : complaints}
+          complaints={allWardComplaints}
           constituency={constituency}
           privacyPrecision={3}
           onSelectComplaint={(c) => setSelectedComplaint(c)}
@@ -488,21 +579,46 @@ export default function CitizenDashboard() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {projects.length > 0 ? (
-            projects.map((proj) => (
-              <div key={proj.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">{proj.title}</span>
-                  <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-blue-100 text-blue-800">
-                    {proj.status}
-                  </span>
+            projects.map((proj) => {
+              const firstPhoto =
+                (Array.isArray(proj.media_paths) && proj.media_paths.find((p) => !/\.(mp4|webm)(\?|$)/i.test(p))) ||
+                proj.project_image_url;
+              const photoUrl = resolvePublicProjectMediaUrl(firstPhoto);
+
+              return (
+                <div
+                  key={proj.id}
+                  onClick={() => setSelectedProject(proj)}
+                  className="rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-blue-300 transition-all overflow-hidden cursor-pointer flex flex-col justify-between"
+                >
+                  {photoUrl && (
+                    <div className="h-36 w-full bg-slate-200 overflow-hidden">
+                      <img src={photoUrl} alt={proj.title} className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                  <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 line-clamp-1">{proj.title}</span>
+                        <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 flex-shrink-0">
+                          {proj.sanction_status || proj.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 line-clamp-2">{proj.description}</p>
+                      {proj.location_text && (
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                          <MapPin className="w-3 h-3" /> {proj.location_text}
+                        </p>
+                      )}
+                    </div>
+                    <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/60">
+                      <span>Budget: ₹{Number(proj.budget_inr || 0).toLocaleString('en-IN')}</span>
+                      <span>Target: {proj.target_completion || 'Scheduled 2026'}</span>
+                    </div>
+                  </div>
                 </div>
-                <p className="text-xs text-slate-600">{proj.description}</p>
-                <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-200/60">
-                  <span>Budget: ₹{Number(proj.budget_inr || 0).toLocaleString('en-IN')}</span>
-                  <span>Target: {proj.target_completion || 'Scheduled 2026'}</span>
-                </div>
-              </div>
-            ))
+              );
+            })
           ) : (
             <div className="col-span-2">
               <EmptyState
@@ -558,7 +674,16 @@ export default function CitizenDashboard() {
       <ComplaintDetailsModal
         isOpen={!!selectedComplaint}
         complaint={selectedComplaint}
+        supportCount={selectedComplaint ? (upvotes[selectedComplaint.id]?.count ?? selectedComplaint.support_count ?? 0) : 0}
+        userSupported={selectedComplaint ? Boolean(upvotes[selectedComplaint.id]?.userVoted) : false}
+        onToggleSupport={selectedComplaint && selectedComplaint.citizen_id !== user?.id ? handleToggleUpvote : undefined}
         onClose={() => setSelectedComplaint(null)}
+      />
+
+      <ProjectDetailsModal
+        isOpen={!!selectedProject}
+        project={selectedProject}
+        onClose={() => setSelectedProject(null)}
       />
 
       <SchemesModal

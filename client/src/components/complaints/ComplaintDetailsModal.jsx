@@ -11,6 +11,7 @@ import {
   StickyNote,
   ExternalLink,
   Image,
+  ThumbsUp,
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import { resolvePrivateMediaUrl } from '../../lib/media';
@@ -106,30 +107,60 @@ function isVideoUrl(url) {
   return url.endsWith('.mp4') || url.endsWith('.webm') || url.includes('video/') || url.includes('.mp4?') || url.includes('.webm?');
 }
 
-export default function ComplaintDetailsModal({ isOpen, onClose, complaint }) {
+export default function ComplaintDetailsModal({
+  isOpen,
+  onClose,
+  complaint,
+  supportCount,
+  userSupported,
+  onToggleSupport,
+}) {
   const [copied, setCopied] = useState(false);
-  const [mediaViews, setMediaViews] = useState({ key: '', attachment: null, resolution: null });
-  const mediaKey = `${complaint?.id || ''}:${complaint?.attachment_url || ''}:${complaint?.resolution_attachment_url || ''}`;
+  const [mediaViews, setMediaViews] = useState({ key: '', attachments: [], resolution: null });
+
+  const rawPaths = Array.isArray(complaint?.media_paths) && complaint.media_paths.length > 0
+    ? complaint.media_paths
+    : complaint?.attachment_url
+    ? [complaint.attachment_url]
+    : [];
+  const rawPathsKey = rawPaths.join('|');
+  const mediaKey = `${complaint?.id || ''}:${rawPathsKey}:${complaint?.resolution_attachment_url || ''}`;
 
   useEffect(() => {
     let active = true;
+    const pathsToResolve = rawPathsKey ? rawPathsKey.split('|') : [];
     Promise.all([
-      resolvePrivateMediaUrl('complaint-attachments', complaint?.attachment_url).catch(() => null),
+      Promise.all(
+        pathsToResolve.map(async (p) => ({
+          path: p,
+          url: await resolvePrivateMediaUrl('complaint-attachments', p).catch(() => null),
+        }))
+      ),
       resolvePrivateMediaUrl('complaint-attachments', complaint?.resolution_attachment_url).catch(() => null),
-    ]).then(([attachment, resolution]) => {
+    ]).then(([attachments, resolution]) => {
       if (active) {
-        setMediaViews({ key: mediaKey, attachment, resolution });
+        setMediaViews({
+          key: mediaKey,
+          attachments: attachments.filter((a) => a.url),
+          resolution,
+        });
       }
     });
     return () => { active = false; };
-  }, [complaint?.id, complaint?.attachment_url, complaint?.resolution_attachment_url, mediaKey]);
+  }, [complaint?.id, rawPathsKey, complaint?.resolution_attachment_url, mediaKey]);
 
   if (!isOpen || !complaint) return null;
 
   const isRejected = complaint.status === 'rejected';
-  const attachmentViewUrl = mediaViews.key === mediaKey ? mediaViews.attachment : null;
+  const attachmentItems = mediaViews.key === mediaKey ? mediaViews.attachments : [];
   const resolutionViewUrl = mediaViews.key === mediaKey ? mediaViews.resolution : null;
   const currentStepIndex = STATUS_STEP_INDEX[complaint.status] ?? 0;
+  const displaySupportCount =
+    typeof supportCount === 'number'
+      ? supportCount
+      : typeof complaint.support_count === 'number'
+      ? complaint.support_count
+      : 0;
 
   const handleCopyTrackingId = async () => {
     if (!complaint.tracking_id) return;
@@ -193,11 +224,46 @@ export default function ComplaintDetailsModal({ isOpen, onClose, complaint }) {
               <span className="text-xs text-slate-500">Current Status:</span>
               <StatusBadge status={complaint.status} />
             </div>
-            {complaint.priority && (
-              <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                Priority: {complaint.priority}
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {onToggleSupport ? (
+                <button
+                  type="button"
+                  onClick={(e) => onToggleSupport(complaint.id, e)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                    userSupported
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400'
+                  }`}
+                >
+                  <ThumbsUp className="w-3 h-3" />
+                  <span>{userSupported ? 'Supported' : 'Support'} ({displaySupportCount})</span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                  <ThumbsUp className="w-3 h-3 text-blue-600" />
+                  <span>{displaySupportCount} {displaySupportCount === 1 ? 'Support' : 'Supports'}</span>
+                </span>
+              )}
+
+              {complaint.status === 'resolved' ? (
+                <span className="text-[11px] font-bold uppercase px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-xs">
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  Resolved
+                </span>
+              ) : complaint.priority ? (
+                <span className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
+                  complaint.priority === 'urgent'
+                    ? 'bg-rose-100 text-rose-800 border-rose-200'
+                    : complaint.priority === 'high'
+                    ? 'bg-orange-100 text-orange-800 border-orange-200'
+                    : complaint.priority === 'medium'
+                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                }`}>
+                  Priority: {complaint.priority}
+                </span>
+              ) : null}
+            </div>
           </div>
 
           {/* Lifecycle Timeline */}
@@ -224,31 +290,35 @@ export default function ComplaintDetailsModal({ isOpen, onClose, complaint }) {
             </p>
           </div>
 
-          {/* Supporting Evidence Image/Video if Present */}
-          {complaint.attachment_url && attachmentViewUrl && (
+          {/* Supporting Evidence Images/Videos if Present */}
+          {attachmentItems.length > 0 && (
             <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Image className="w-3.5 h-3.5 text-blue-500" /> Supporting Evidence ({isVideoUrl(complaint.attachment_url) ? 'Video' : 'Photo'})
+                <Image className="w-3.5 h-3.5 text-blue-500" /> Supporting Evidence ({attachmentItems.length})
               </h4>
-              <div className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-100 max-h-56">
-                {isVideoUrl(complaint.attachment_url) ? (
-                  <video
-                    src={attachmentViewUrl}
-                    controls
-                    className="w-full h-48 object-cover bg-black"
-                  />
-                ) : (
-                  <a href={attachmentViewUrl} target="_blank" rel="noopener noreferrer" className="block relative group">
-                    <img
-                      src={attachmentViewUrl}
-                      alt="Supporting attachment"
-                      className="w-full h-48 object-cover group-hover:opacity-90 transition-opacity"
-                    />
-                    <div className="absolute inset-0 bg-slate-900/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-semibold gap-1.5 transition-opacity">
-                      <ExternalLink className="w-4 h-4" /> Open Full Image
-                    </div>
-                  </a>
-                )}
+              <div className={`grid gap-2.5 ${attachmentItems.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                {attachmentItems.map((item) => (
+                  <div key={item.path} className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-100 max-h-56">
+                    {isVideoUrl(item.path) ? (
+                      <video
+                        src={item.url}
+                        controls
+                        className="w-full h-48 object-cover bg-black"
+                      />
+                    ) : (
+                      <a href={item.url} target="_blank" rel="noopener noreferrer" className="block relative group">
+                        <img
+                          src={item.url}
+                          alt="Supporting attachment"
+                          className="w-full h-48 object-cover group-hover:opacity-90 transition-opacity"
+                        />
+                        <div className="absolute inset-0 bg-slate-900/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-semibold gap-1.5 transition-opacity">
+                          <ExternalLink className="w-4 h-4" /> Open Full Image
+                        </div>
+                      </a>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -305,7 +375,11 @@ export default function ComplaintDetailsModal({ isOpen, onClose, complaint }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
               <InfoRow icon={Building2} label="Department" value={complaint.departments?.name || 'Pending routing'} />
               <InfoRow icon={FileText} label="Category" value={complaint.category} />
-              <InfoRow icon={MapPin} label="Location" value={`${complaint.landmark || ''}, ${complaint.constituency || ''}, ${complaint.district || ''}`} />
+              <InfoRow
+                icon={MapPin}
+                label="Location"
+                value={complaint.formatted_address || `${complaint.landmark || ''}, ${complaint.constituency || ''}, ${complaint.district || ''}`}
+              />
               <InfoRow icon={CalendarDays} label="Reported On" value={new Date(complaint.created_at).toLocaleDateString()} />
             </div>
           </div>

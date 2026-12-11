@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, Loader2, BarChart2 } from 'lucide-react';
+import { X, Plus, Trash2, Loader2, BarChart2, Calendar } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import Alert from '../common/Alert';
@@ -9,13 +9,20 @@ export default function CreateSurveyModal({ isOpen, onClose, onCreated, constitu
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [options, setOptions] = useState(['', '']);
+  const [targetDate, setTargetDate] = useState(() => {
+    // Default to 7 days from now
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [hideResultsUntilVoted, setHideResultsUntilVoted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   if (!isOpen) return null;
 
   const handleAddOption = () => {
-    if (options.length < 5) {
+    if (options.length < 6) {
       setOptions([...options, '']);
     }
   };
@@ -55,27 +62,33 @@ export default function CreateSurveyModal({ isOpen, onClose, onCreated, constitu
     setLoading(true);
     try {
       const optionsPayload = cleanOptions.map((text, idx) => ({ id: idx, text }));
+      const expiryIso = targetDate ? new Date(`${targetDate}T23:59:59Z`).toISOString() : null;
+
+      const payload = {
+        author_id: user.id,
+        constituency: constituency || profile?.constituency || 'Ward Region',
+        title: title.trim(),
+        description: description.trim() || null,
+        options: optionsPayload,
+        is_active: true,
+        expires_at: expiryIso,
+        hide_results_until_voted: hideResultsUntilVoted,
+      };
+
+      if (profile?.department_id) {
+        payload.department_id = profile.department_id;
+      }
 
       const { data, error: insertError } = await supabase
         .from('surveys')
-        .insert([
-          {
-            author_id: user.id,
-            constituency: constituency || profile?.constituency,
-            title: title.trim(),
-            description: description.trim() || null,
-            options: optionsPayload,
-            is_active: true,
-          },
-        ])
+        .insert([payload])
         .select('*')
         .single();
 
       if (insertError) throw insertError;
-      if (!data) throw new Error('The survey was not returned by the database. Refresh and verify before retrying.');
-      const record = data;
+      if (!data) throw new Error('The survey was not returned by the database.');
 
-      if (onCreated) onCreated(record);
+      if (onCreated) onCreated(data);
       onClose();
     } catch (err) {
       setError(err.message || 'Failed to publish survey.');
@@ -86,131 +99,158 @@ export default function CreateSurveyModal({ isOpen, onClose, onCreated, constitu
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) onClose();
       }}
+      role="dialog"
+      aria-modal="true"
     >
-      <div
-        className="relative bg-white rounded-3xl shadow-xl border border-slate-200 max-w-lg w-full p-6 animate-in fade-in zoom-in-95 duration-150"
-        role="dialog"
-        aria-modal="true"
-      >
+      <div className="relative bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 sm:p-7 animate-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
               <BarChart2 className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">Publish Community Poll</h3>
-              <p className="text-[11px] text-slate-500">Target Constituency: {constituency}</p>
+              <h3 className="text-base font-bold text-slate-900">
+                Create Constituency Poll / Survey
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Jurisdiction: {constituency || profile?.constituency || 'General Ward'}
+              </p>
             </div>
           </div>
           <button
             onClick={onClose}
             disabled={loading}
-            className="p-1 rounded-xl text-slate-400 hover:text-slate-600 cursor-pointer"
+            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
-          {error && <Alert type="error" message={error} onClose={() => setError(null)} />}
+        <form onSubmit={handleSubmit} className="py-4 space-y-4 text-xs">
+          {error && <Alert type="error" message={error} />}
 
+          {/* Question / Title */}
           <div className="space-y-1">
-            <label htmlFor="poll-title" className="block text-xs font-semibold text-slate-700">
-              Poll Question <span className="text-rose-500">*</span>
+            <label className="block font-semibold text-slate-700">
+              Poll Question / Title <span className="text-rose-500">*</span>
             </label>
             <input
-              id="poll-title"
               type="text"
-              required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Which civic project should be prioritized next quarter?"
-              className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+              placeholder="e.g. Should the municipal park install night solar floodlights?"
+              className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-xs"
             />
           </div>
 
+          {/* Description */}
           <div className="space-y-1">
-            <label htmlFor="poll-desc" className="block text-xs font-semibold text-slate-700">
-              Context / Description (Optional)
+            <label className="block font-semibold text-slate-700">
+              Description / Context (Optional)
             </label>
             <textarea
-              id="poll-desc"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Provide background context for your constituents…"
-              className="w-full text-xs p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+              placeholder="Provide background context or budget estimates for constituents…"
+              className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-xs placeholder-slate-400"
             />
           </div>
 
+          {/* Poll Options */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-slate-700">
-                Poll Options <span className="text-rose-500">*</span>
-              </label>
-              {options.length < 5 && (
-                <button
-                  type="button"
-                  onClick={handleAddOption}
-                  className="text-xs text-purple-600 hover:text-purple-800 font-semibold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Option
-                </button>
-              )}
-            </div>
-
+            <label className="block font-semibold text-slate-700">
+              Poll Options (2 to 6 choices) <span className="text-rose-500">*</span>
+            </label>
             <div className="space-y-2">
-              {options.map((opt, idx) => (
+              {options.map((option, idx) => (
                 <div key={idx} className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-400 w-4">{idx + 1}.</span>
+                  <span className="w-6 text-center font-bold text-slate-400 text-xs">
+                    {idx + 1}.
+                  </span>
                   <input
                     type="text"
-                    required
-                    value={opt}
+                    value={option}
                     onChange={(e) => handleOptionChange(idx, e.target.value)}
                     placeholder={`Option ${idx + 1}`}
-                    className="flex-1 text-xs p-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className="flex-1 p-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-xs"
                   />
                   {options.length > 2 && (
                     <button
                       type="button"
                       onClick={() => handleRemoveOption(idx)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                      title="Remove option"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   )}
                 </div>
               ))}
             </div>
+
+            {options.length < 6 && (
+              <button
+                type="button"
+                onClick={handleAddOption}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 transition-colors cursor-pointer mt-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Another Option</span>
+              </button>
+            )}
           </div>
 
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          {/* Deadline & Settings */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="space-y-1">
+              <label className="block font-semibold text-slate-700 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                Closing Deadline Date
+              </label>
+              <input
+                type="date"
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
+                className="w-full p-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-purple-500 text-xs bg-white"
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5 pt-4 sm:pt-6">
+              <input
+                id="hide-results-checkbox"
+                type="checkbox"
+                checked={hideResultsUntilVoted}
+                onChange={(e) => setHideResultsUntilVoted(e.target.checked)}
+                className="rounded text-purple-600 focus:ring-purple-500 cursor-pointer"
+              />
+              <label htmlFor="hide-results-checkbox" className="text-slate-600 cursor-pointer select-none">
+                Hide results until citizen votes
+              </label>
+            </div>
+          </div>
+
+          {/* Footer Actions */}
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              className="px-4 py-2 rounded-xl font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl font-bold text-white bg-purple-600 hover:bg-purple-700 transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
             >
-              {loading ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Publishing Poll…</span>
-                </>
-              ) : (
-                <span>Publish Poll</span>
-              )}
+              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Publish Interactive Poll</span>
             </button>
           </div>
         </form>

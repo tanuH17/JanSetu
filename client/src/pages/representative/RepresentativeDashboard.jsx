@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { ROLES, COMPLAINT_STATUSES } from '../../lib/constants';
+import { ROLES, COMPLAINT_STATUSES, DEFAULT_PRIORITY_THRESHOLDS, calculateDynamicPriority } from '../../lib/constants';
+import { resolvePublicProjectMediaUrl } from '../../lib/media';
 import RoleBadge from '../../components/common/RoleBadge';
 import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
@@ -11,6 +12,7 @@ import UpdateComplaintModal from '../../components/complaints/UpdateComplaintMod
 import CreateAnnouncementModal from '../../components/announcements/CreateAnnouncementModal';
 import CreateSurveyModal from '../../components/surveys/CreateSurveyModal';
 import CreateProjectModal from '../../components/projects/CreateProjectModal';
+import ProjectDetailsModal from '../../components/projects/ProjectDetailsModal';
 import SurveyPollWidget from '../../components/surveys/SurveyPollWidget';
 import ComplaintDetailsModal from '../../components/complaints/ComplaintDetailsModal';
 import ConstituencyHeatmap from '../../components/analytics/ConstituencyHeatmap';
@@ -42,6 +44,7 @@ export default function RepresentativeDashboard() {
   const [projects, setProjects] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [upvotes, setUpvotes] = useState({});
+  const [priorityThresholds, setPriorityThresholds] = useState(DEFAULT_PRIORITY_THRESHOLDS);
   const [dataError, setDataError] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -53,6 +56,7 @@ export default function RepresentativeDashboard() {
   // Modals
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
+  const [selectedProject, setSelectedProject] = useState(null);
   const [detailsComplaint, setDetailsComplaint] = useState(null);
   const [announceModalOpen, setAnnounceModalOpen] = useState(false);
   const [surveyModalOpen, setSurveyModalOpen] = useState(false);
@@ -74,11 +78,19 @@ export default function RepresentativeDashboard() {
       }
 
       try {
-        // Query complaints in this constituency
+        const { data: cfgData } = await supabase
+          .from('priority_config')
+          .select('low_min, medium_min, high_min, urgent_min')
+          .eq('id', 'default')
+          .maybeSingle();
+        if (mounted && cfgData) setPriorityThresholds(cfgData);
+
+        // Query complaints in this constituency ordered by citizen support count
         const { data: complaintsData, error: complaintsError } = await supabase
           .from('complaints')
           .select('*, departments(name, code)')
           .eq('constituency', constituency)
+          .order('support_count', { ascending: false })
           .order('created_at', { ascending: false });
         if (complaintsError) throw complaintsError;
 
@@ -141,8 +153,23 @@ export default function RepresentativeDashboard() {
 
   const availableCategories = [...new Set(complaints.map((c) => c.category).filter(Boolean))].sort();
 
-  // Filtered and searched complaints
-  const filteredComplaints = complaints.filter((c) => {
+  // Complaints with dynamically computed support-based priority, sorted by support count descending
+  const complaintsWithPriority = [...complaints]
+    .map((c) => {
+      const supportCount = upvotes[c.id] ?? c.support_count ?? 0;
+      return {
+        ...c,
+        support_count: supportCount,
+        priority: calculateDynamicPriority(c, supportCount, priorityThresholds),
+      };
+    })
+    .sort((a, b) => {
+      if (b.support_count !== a.support_count) return b.support_count - a.support_count;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+
+  // Filtered and searched complaints (preserving support-count order)
+  const filteredComplaints = complaintsWithPriority.filter((c) => {
     const matchStatus = !filterStatus || c.status === filterStatus;
     const matchCategory = !filterCategory || c.category === filterCategory;
     const matchSearch =
@@ -154,9 +181,8 @@ export default function RepresentativeDashboard() {
   });
 
   // Top supported community concerns (sorted by upvotes)
-  const topSupportedComplaints = [...complaints]
-    .filter((c) => (upvotes[c.id] || 0) > 0)
-    .sort((a, b) => (upvotes[b.id] || 0) - (upvotes[a.id] || 0))
+  const topSupportedComplaints = complaintsWithPriority
+    .filter((c) => c.support_count > 0)
     .slice(0, 4);
 
   // Real database metrics calculation
@@ -164,7 +190,7 @@ export default function RepresentativeDashboard() {
   const pendingCount = complaints.filter((c) => ['submitted', 'under_review'].includes(c.status)).length;
   const inProgressCount = complaints.filter((c) => ['assigned', 'in_progress'].includes(c.status)).length;
   const resolvedCount = complaints.filter((c) => c.status === 'resolved').length;
-  const priorityCount = complaints.filter((c) => ['high', 'urgent'].includes(c.priority)).length;
+  const priorityCount = complaintsWithPriority.filter((c) => ['high', 'urgent'].includes(c.priority)).length;
 
   return (
     <div className="space-y-8">
@@ -452,7 +478,7 @@ export default function RepresentativeDashboard() {
       {/* 3.5. Interactive Constituency Heatmap */}
       <section id="constituency-heatmap-section">
         <ConstituencyHeatmap
-          complaints={complaints}
+          complaints={complaintsWithPriority}
           constituency={constituency}
           onSelectComplaint={(c) => setDetailsComplaint(c)}
         />
@@ -546,18 +572,34 @@ export default function RepresentativeDashboard() {
 
           {projects.length > 0 ? (
             <div className="space-y-3">
-              {projects.map((p) => (
-                <div key={p.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                  <div className="flex items-center justify-between font-bold text-slate-900">
-                    <span>{p.title}</span>
-                    <span className="uppercase text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded">
-                      {p.status}
-                    </span>
+              {projects.map((p) => {
+                const firstPhoto =
+                  (Array.isArray(p.media_paths) && p.media_paths.find((m) => !/\.(mp4|webm)(\?|$)/i.test(m))) ||
+                  p.project_image_url;
+                const photoUrl = resolvePublicProjectMediaUrl(firstPhoto);
+
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => setSelectedProject(p)}
+                    className="rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-300 transition-colors text-xs overflow-hidden cursor-pointer"
+                  >
+                    {photoUrl && (
+                      <img src={photoUrl} alt={p.title} className="w-full h-28 object-cover" />
+                    )}
+                    <div className="p-3.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2 font-bold text-slate-900">
+                        <span className="truncate">{p.title}</span>
+                        <span className="uppercase text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded flex-shrink-0">
+                          {p.sanction_status || p.status}
+                        </span>
+                      </div>
+                      <p className="text-slate-500 line-clamp-2">{p.description}</p>
+                      <p className="text-[11px] text-slate-400">Budget: ₹{Number(p.budget_inr || 0).toLocaleString('en-IN')}</p>
+                    </div>
                   </div>
-                  <p className="text-slate-500">{p.description}</p>
-                  <p className="text-[11px] text-slate-400">Budget: ₹{Number(p.budget_inr || 0).toLocaleString('en-IN')}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <EmptyState
@@ -645,7 +687,14 @@ export default function RepresentativeDashboard() {
       <ComplaintDetailsModal
         isOpen={!!detailsComplaint}
         complaint={detailsComplaint}
+        supportCount={detailsComplaint ? (upvotes[detailsComplaint.id] ?? detailsComplaint.support_count ?? 0) : 0}
         onClose={() => setDetailsComplaint(null)}
+      />
+
+      <ProjectDetailsModal
+        isOpen={!!selectedProject}
+        project={selectedProject}
+        onClose={() => setSelectedProject(null)}
       />
 
       <CreateAnnouncementModal

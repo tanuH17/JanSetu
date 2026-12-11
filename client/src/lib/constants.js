@@ -4,6 +4,7 @@ export const ROLES = {
   CITIZEN: 'citizen',
   REPRESENTATIVE: 'representative',
   DEPARTMENT: 'department_official',
+  ADMIN: 'admin',
 };
 
 export const ROLE_CONFIG = {
@@ -34,6 +35,15 @@ export const ROLE_CONFIG = {
     badgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     color: 'indigo',
   },
+  [ROLES.ADMIN]: {
+    name: 'System Administrator',
+    description: 'Platform governance, department oversight, and administrative audits.',
+    dashboardPath: '/admin/dashboard',
+    signInPath: '/admin/sign-in',
+    profilePath: '/admin/profile',
+    badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
+    color: 'purple',
+  },
 };
 
 export const COMPLAINT_STATUSES = {
@@ -57,11 +67,50 @@ export const COMPLAINT_CATEGORIES = [
 ];
 
 export const COMPLAINT_PRIORITIES = {
-  LOW: { label: 'Low', color: 'bg-slate-100 text-slate-700' },
-  MEDIUM: { label: 'Medium', color: 'bg-blue-100 text-blue-700' },
-  HIGH: { label: 'High', color: 'bg-amber-100 text-amber-700' },
-  URGENT: { label: 'Urgent', color: 'bg-rose-100 text-rose-700' },
+  LOW: { label: 'Low', color: 'bg-slate-100 text-slate-700 border-slate-200', dotColor: '#64748b' },
+  MEDIUM: { label: 'Medium', color: 'bg-amber-50 text-amber-800 border-amber-200', dotColor: '#d97706' },
+  HIGH: { label: 'High', color: 'bg-orange-50 text-orange-800 border-orange-200', dotColor: '#ea580c' },
+  URGENT: { label: 'Urgent', color: 'bg-rose-50 text-rose-800 border-rose-200', dotColor: '#e11d48' },
+  RESOLVED: { label: 'Resolved', color: 'bg-emerald-50 text-emerald-800 border-emerald-200', dotColor: '#10b981' },
 };
+
+/**
+ * Default configurable thresholds for citizen-support-based complaint priority.
+ * Overridden at runtime if `priority_config` is loaded from Supabase.
+ */
+export const DEFAULT_PRIORITY_THRESHOLDS = {
+  low_min: 0,
+  medium_min: 3,
+  high_min: 10,
+  urgent_min: 25,
+};
+
+/**
+ * Calculates complaint priority primarily from unique citizen support count (upvotes).
+ * - Resolved complaints are rendered as 'resolved' (green) on maps while keeping status separate.
+ * - Active priority is determined strictly by configurable support count thresholds.
+ */
+export function calculateDynamicPriority(
+  complaint,
+  supportCount = 0,
+  thresholds = DEFAULT_PRIORITY_THRESHOLDS
+) {
+  if (!complaint) return 'low';
+  if (complaint.status === 'resolved') return 'resolved';
+
+  const count =
+    typeof supportCount === 'number'
+      ? supportCount
+      : typeof complaint.support_count === 'number'
+      ? complaint.support_count
+      : 0;
+
+  const cfg = thresholds || DEFAULT_PRIORITY_THRESHOLDS;
+  if (count >= (cfg.urgent_min ?? 25)) return 'urgent';
+  if (count >= (cfg.high_min ?? 10)) return 'high';
+  if (count >= (cfg.medium_min ?? 3)) return 'medium';
+  return 'low';
+}
 
 // Initial Pilot States and Districts
 export const JURISDICTIONS = [

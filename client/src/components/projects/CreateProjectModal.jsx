@@ -32,11 +32,11 @@ export default function CreateProjectModal({
   const [departments, setDepartments] = useState([]);
   const [budgetInr, setBudgetInr] = useState('');
   const [status, setStatus] = useState('planned');
+  const [sanctionStatus, setSanctionStatus] = useState('sanctioned');
   const [startDate, setStartDate] = useState('');
   const [targetCompletion, setTargetCompletion] = useState('');
   const [projectLocation, setProjectLocation] = useState('');
-  const [mediaFile, setMediaFile] = useState(null);
-  const [mediaPreview, setMediaPreview] = useState(null);
+  const [mediaItems, setMediaItems] = useState([]); // [{ id, file, previewUrl, type }]
   const mediaInputRef = React.useRef(null);
 
   const [loading, setLoading] = useState(false);
@@ -75,12 +75,15 @@ export default function CreateProjectModal({
     setCategory(PROJECT_CATEGORIES[0]);
     setBudgetInr('');
     setStatus('planned');
+    setSanctionStatus('sanctioned');
     setStartDate('');
     setTargetCompletion('');
     setProjectLocation('');
-    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
-    setMediaFile(null);
-    setMediaPreview(null);
+    mediaItems.forEach((m) => {
+      if (m.previewUrl) URL.revokeObjectURL(m.previewUrl);
+    });
+    setMediaItems([]);
+    if (mediaInputRef.current) mediaInputRef.current.value = '';
     setError(null);
     setSuccess(false);
   }
@@ -114,12 +117,17 @@ export default function CreateProjectModal({
     }
 
     setLoading(true);
-    let uploadedProjectPath = null;
+    const uploadedPaths = [];
     try {
       const projectId = crypto.randomUUID();
-      if (mediaFile) {
-        uploadedProjectPath = await uploadPrivateMedia('project-media', mediaFile, 'project', `${user.id}/${projectId}`);
+      for (const item of mediaItems) {
+        const path = await uploadPrivateMedia('project-media', item.file, 'project', `${user.id}/${projectId}`);
+        uploadedPaths.push({ path, type: item.type });
       }
+
+      const firstImage = uploadedPaths.find((p) => p.type === 'image')?.path || null;
+      const firstVideo = uploadedPaths.find((p) => p.type === 'video')?.path || null;
+
       const insertPayload = {
         id: projectId,
         title: title.trim(),
@@ -131,10 +139,13 @@ export default function CreateProjectModal({
         constituency: targetConstituency,
         budget_inr: budgetInr ? parseFloat(budgetInr) : 0,
         status,
+        sanction_status: sanctionStatus,
+        sanctioned_at: sanctionStatus !== 'proposed' ? new Date().toISOString() : null,
         start_date: startDate || null,
         target_completion: targetCompletion || null,
-        project_image_url: mediaFile?.type.startsWith('image/') ? uploadedProjectPath : null,
-        video_url: mediaFile?.type.startsWith('video/') ? uploadedProjectPath : null,
+        project_image_url: firstImage,
+        video_url: firstVideo,
+        media_paths: uploadedPaths.map((p) => p.path),
       };
 
       const { data, error: insertError } = await supabase
@@ -155,8 +166,8 @@ export default function CreateProjectModal({
         onClose();
       }, 1200);
     } catch (err) {
-      if (uploadedProjectPath) {
-        try { await removePrivateMedia('project-media', uploadedProjectPath); } catch { /* best-effort cleanup */ }
+      for (const item of uploadedPaths) {
+        try { await removePrivateMedia('project-media', item.path); } catch { /* best-effort cleanup */ }
       }
       setError(err.message || 'Failed to create development project.');
     } finally {
@@ -165,25 +176,43 @@ export default function CreateProjectModal({
   }
 
   function handleMediaChange(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const validationError = validateMediaFile(file, 'project');
-    if (validationError) {
-      setError(validationError);
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0) return;
+    const remaining = 5 - mediaItems.length;
+    if (remaining <= 0) {
+      setError('Maximum 5 project photographs or videos can be attached.');
       event.target.value = '';
       return;
     }
-    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
-    setMediaFile(file);
-    setMediaPreview(URL.createObjectURL(file));
-    setError(null);
+
+    const nextItems = [];
+    for (const file of files.slice(0, remaining)) {
+      const validationError = validateMediaFile(file, 'project');
+      if (validationError) {
+        setError(`${file.name}: ${validationError}`);
+        continue;
+      }
+      nextItems.push({
+        id: crypto.randomUUID(),
+        file,
+        previewUrl: URL.createObjectURL(file),
+        type: file.type.startsWith('video/') ? 'video' : 'image',
+      });
+    }
+
+    if (nextItems.length > 0) {
+      setMediaItems((prev) => [...prev, ...nextItems]);
+      setError(null);
+    }
+    event.target.value = '';
   }
 
-  function removeMedia() {
-    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
-    setMediaFile(null);
-    setMediaPreview(null);
-    if (mediaInputRef.current) mediaInputRef.current.value = '';
+  function removeMedia(id) {
+    setMediaItems((prev) => {
+      const target = prev.find((m) => m.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((m) => m.id !== id);
+    });
   }
 
   return (
@@ -327,19 +356,35 @@ export default function CreateProjectModal({
 
             <div className="space-y-1">
               <label className="block text-xs font-semibold text-slate-700">
-                Initial Project Status
+                Sanction / Approval Status
               </label>
               <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
+                value={sanctionStatus}
+                onChange={(e) => setSanctionStatus(e.target.value)}
                 className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
               >
-                <option value="planned">Proposed</option>
-                <option value="in_progress">Ongoing</option>
-                <option value="completed">Completed</option>
-                <option value="delayed">Delayed</option>
+                <option value="sanctioned">Sanctioned (Publicly Visible)</option>
+                <option value="in_progress">Sanctioned &amp; Ongoing</option>
+                <option value="completed">Sanctioned &amp; Completed</option>
+                <option value="proposed">Proposed (Internal Review)</option>
               </select>
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700">
+              Execution Status
+            </label>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+            >
+              <option value="planned">Planned / Sanctioned</option>
+              <option value="in_progress">Ongoing</option>
+              <option value="completed">Completed</option>
+              <option value="delayed">Delayed</option>
+            </select>
           </div>
 
           {/* Dates & Location */}
@@ -356,26 +401,51 @@ export default function CreateProjectModal({
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">Project photo or video (optional)</label>
-            {mediaPreview ? (
-              <div className="flex items-center gap-3 rounded-xl border border-slate-200 p-2.5">
-                {mediaFile.type.startsWith('video/') ? (
-                  <video src={mediaPreview} controls className="w-24 h-16 rounded-lg bg-black object-cover" />
-                ) : (
-                  <img src={mediaPreview} alt="Project media preview" className="w-24 h-16 rounded-lg object-cover" />
-                )}
-                <span className="min-w-0 flex-1 truncate text-xs text-slate-600">{mediaFile.name}</span>
-                <button type="button" onClick={removeMedia} aria-label="Remove project media" className="rounded-lg p-2 text-rose-600 hover:bg-rose-50">
-                  <Trash2 className="h-4 w-4" />
-                </button>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-700">
+                Public Project Photographs (Optional, up to 5)
+              </label>
+              <span className="text-[10px] text-slate-400">{mediaItems.length}/5 selected</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => mediaInputRef.current?.click()}
+              disabled={mediaItems.length >= 5 || loading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 p-3.5 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            >
+              <Upload className="h-4 w-4 text-blue-600" />
+              <span>Add Project Photos or Videos (up to 50 MB each)</span>
+            </button>
+            {mediaItems.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {mediaItems.map((item) => (
+                  <div key={item.id} className="relative rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+                    {item.type === 'video' ? (
+                      <video src={item.previewUrl} className="w-full h-20 bg-black object-cover" />
+                    ) : (
+                      <img src={item.previewUrl} alt={item.file.name} className="w-full h-20 object-cover" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeMedia(item.id)}
+                      aria-label="Remove project media"
+                      className="absolute top-1 right-1 rounded-lg p-1 bg-rose-600/90 text-white hover:bg-rose-700 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
               </div>
-            ) : (
-              <button type="button" onClick={() => mediaInputRef.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 p-4 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                <Upload className="h-4 w-4" /> Add photo or video (up to 50 MB)
-              </button>
             )}
-            <input ref={mediaInputRef} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" onChange={handleMediaChange} className="hidden" />
+            <input
+              ref={mediaInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+              multiple
+              onChange={handleMediaChange}
+              className="hidden"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

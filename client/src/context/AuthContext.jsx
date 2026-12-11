@@ -30,6 +30,7 @@ const PROFILE_SELECT = `
   )
 `;
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function getAvatarStoragePath(urlOrPath) {
   if (!urlOrPath || typeof urlOrPath !== 'string') return null;
   if (urlOrPath.startsWith('data:')) return null;
@@ -48,6 +49,7 @@ export function getAvatarStoragePath(urlOrPath) {
   return null;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export async function resolveAvatarUrl(avatarUrl) {
   if (!avatarUrl || typeof avatarUrl !== 'string') return avatarUrl;
   if (avatarUrl.startsWith('data:')) return avatarUrl;
