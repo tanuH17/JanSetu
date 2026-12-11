@@ -56,3 +56,10 @@ export async function resolvePrivateMediaUrl(bucket, path, expiresIn = 3600) {
   if (error) throw error;
   return data.signedUrl;
 }
+
+export function resolvePublicProjectMediaUrl(path) {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const { data } = supabase.storage.from('project-media').getPublicUrl(path);
+  return data?.publicUrl || null;
+}

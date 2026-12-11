@@ -14,6 +14,7 @@ import CitizenSignUpPage from './pages/auth/CitizenSignUpPage';
 import CitizenSignInPage from './pages/auth/CitizenSignInPage';
 import RepresentativeSignInPage from './pages/auth/RepresentativeSignInPage';
 import DepartmentSignInPage from './pages/auth/DepartmentSignInPage';
+import UnifiedSignInPage from './pages/auth/UnifiedSignInPage';
 import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
 import ResetPasswordPage from './pages/auth/ResetPasswordPage';
 import VerifyEmailPage from './pages/auth/VerifyEmailPage';
@@ -25,6 +26,7 @@ import RepresentativeDashboard from './pages/representative/RepresentativeDashbo
 import RepresentativeProfilePage from './pages/representative/RepresentativeProfilePage';
 import DepartmentDashboard from './pages/department/DepartmentDashboard';
 import DepartmentProfilePage from './pages/department/DepartmentProfilePage';
+import AdminDashboard from './pages/admin/AdminDashboard';
 import NotFoundPage from './pages/NotFoundPage';
 
 export default function App() {
@@ -43,10 +45,12 @@ export default function App() {
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
             <Route element={<GuestRoute />}>
+              <Route path="/sign-in" element={<UnifiedSignInPage />} />
               <Route path="/citizen/sign-up" element={<CitizenSignUpPage />} />
               <Route path="/citizen/sign-in" element={<CitizenSignInPage />} />
               <Route path="/representative/sign-in" element={<RepresentativeSignInPage />} />
               <Route path="/department/sign-in" element={<DepartmentSignInPage />} />
+              <Route path="/admin/sign-in" element={<UnifiedSignInPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             </Route>
 
@@ -57,7 +61,7 @@ export default function App() {
           {/* Citizen Protected Routes */}
           <Route
             element={
-              <ProtectedRoute allowedRoles={[ROLES.CITIZEN]}>
+              <ProtectedRoute allowedRoles={[ROLES.CITIZEN, ROLES.ADMIN]}>
                 <DashboardLayout />
               </ProtectedRoute>
             }
@@ -70,7 +74,7 @@ export default function App() {
           {/* Representative Protected Routes */}
           <Route
             element={
-              <ProtectedRoute allowedRoles={[ROLES.REPRESENTATIVE]}>
+              <ProtectedRoute allowedRoles={[ROLES.REPRESENTATIVE, ROLES.ADMIN]}>
                 <DashboardLayout />
               </ProtectedRoute>
             }
@@ -83,7 +87,7 @@ export default function App() {
           {/* Department Official Protected Routes */}
           <Route
             element={
-              <ProtectedRoute allowedRoles={[ROLES.DEPARTMENT]}>
+              <ProtectedRoute allowedRoles={[ROLES.DEPARTMENT, ROLES.ADMIN]}>
                 <DashboardLayout />
               </ProtectedRoute>
             }
@@ -91,6 +95,17 @@ export default function App() {
             <Route path="/department/dashboard" element={<DepartmentDashboard />} />
             <Route path="/department/profile" element={<DepartmentProfilePage />} />
             <Route path="/department/settings" element={<Navigate to="/department/profile" replace />} />
+          </Route>
+
+          {/* Admin Protected Routes */}
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={[ROLES.ADMIN]}>
+                <DashboardLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/admin/dashboard" element={<AdminDashboard />} />
           </Route>
         </Routes>
       </BrowserRouter>

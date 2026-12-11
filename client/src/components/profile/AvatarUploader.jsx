@@ -29,7 +29,6 @@ export default function AvatarUploader({ currentAvatarUrl, onAvatarUpdated }) {
     let active = true;
 
     if (!currentAvatarUrl) {
-      setAvatarView({ source: null, url: null });
       return () => {
         active = false;
       };
@@ -53,7 +52,7 @@ export default function AvatarUploader({ currentAvatarUrl, onAvatarUpdated }) {
   }, [currentAvatarUrl]);
 
   const avatarViewUrl =
-    avatarView.source === currentAvatarUrl ? avatarView.url : null;
+    currentAvatarUrl && avatarView.source === currentAvatarUrl ? avatarView.url : null;
 
   const isImageFailed = Boolean(
     avatarViewUrl && imgErrorUrl === avatarViewUrl

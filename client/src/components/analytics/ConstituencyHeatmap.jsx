@@ -1,17 +1,16 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import 'leaflet.heat';
-import { Filter, MapPin, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { Filter, MapPin, ZoomIn, ZoomOut, RotateCcw, Check } from 'lucide-react';
 import { COMPLAINT_CATEGORIES, COMPLAINT_STATUSES } from '../../lib/constants';
 
 // Default constituency coordinates dictionary for realistic centering
 const CONSTITUENCY_COORDINATES = {
   'Lucknow Central': [26.8467, 80.9462],
   'Lucknow Cantt': [26.8200, 80.9300],
-  'Lucknow North': [26.8900, 80.9500],
   'Lucknow East': [26.8600, 80.9800],
   'Lucknow West': [26.8500, 80.8900],
+  'Lucknow North': [26.8900, 80.9500],
   'Bakshi Kaa Talab': [27.0100, 80.9100],
   'Sarojini Nagar': [26.7400, 80.8600],
   'Noida': [28.5355, 77.3910],
@@ -24,20 +23,32 @@ const CONSTITUENCY_COORDINATES = {
   'Shivajinagar': [12.9850, 77.6050],
   'BTM Layout': [12.9165, 77.6101],
   'Malleshwaram': [13.0055, 77.5692],
+  'Mysuru Hub': [12.2958, 76.6394],
+  'Krishnaraja': [12.2900, 76.6500],
+  'Chamaraja': [12.3100, 76.6400],
+  'Narasimharaja': [12.3300, 76.6600],
 };
 
-function getPriorityColor(priority) {
+/**
+ * Returns marker color:
+ * - Resolved issues ALWAYS return GREEN (#10b981), regardless of prior priority.
+ * - Otherwise returns color based on dynamic priority.
+ */
+function getMarkerColor(priority, status) {
+  if (status === 'resolved') {
+    return '#10b981'; // emerald-500
+  }
   switch (priority) {
     case 'urgent':
       return '#e11d48'; // rose-600
     case 'high':
       return '#ea580c'; // orange-600
     case 'medium':
-      return '#0284c7'; // sky-600
+      return '#d97706'; // amber-600
     case 'low':
       return '#64748b'; // slate-500
     default:
-      return '#0284c7';
+      return '#64748b';
   }
 }
 
@@ -52,21 +63,25 @@ export default function ConstituencyHeatmap({
   const layerGroupRef = useRef(null);
 
   // Filters
+  const [resolutionFilter, setResolutionFilter] = useState('all'); // 'all' | 'active' | 'resolved'
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedPriority, setSelectedPriority] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [viewMode, setViewMode] = useState('markers'); // 'markers' | 'density'
 
   const centerCoords = useMemo(() => {
-    return CONSTITUENCY_COORDINATES[constituency] || [20.5937, 78.9629];
+    return CONSTITUENCY_COORDINATES[constituency] || [26.8467, 80.9462];
   }, [constituency]);
 
   // Compute filtered complaints with valid or derived coordinates
   const mappedPoints = useMemo(() => {
     return complaints
       .filter((c) => {
+        // Resolution filter
+        if (resolutionFilter === 'active' && c.status === 'resolved') return false;
+        if (resolutionFilter === 'resolved' && c.status !== 'resolved') return false;
+
         const matchCat = !selectedCategory || c.category === selectedCategory;
         const matchPriority = !selectedPriority || c.priority === selectedPriority;
         const matchStatus = !selectedStatus || c.status === selectedStatus;
@@ -75,9 +90,14 @@ export default function ConstituencyHeatmap({
         const matchTo = !dateTo || (date && date <= dateTo);
         const lat = Number(c.latitude);
         const lng = Number(c.longitude);
-        const hasCoordinates = Number.isFinite(lat) && Number.isFinite(lng)
-          && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
-          && (lat !== 0 || lng !== 0);
+        const hasCoordinates =
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          lat >= -90 &&
+          lat <= 90 &&
+          lng >= -180 &&
+          lng <= 180 &&
+          (lat !== 0 || lng !== 0);
         return matchCat && matchPriority && matchStatus && matchFrom && matchTo && hasCoordinates;
       })
       .map((c) => ({
@@ -85,7 +105,20 @@ export default function ConstituencyHeatmap({
         computedLat: Number(Number(c.latitude).toFixed(privacyPrecision)),
         computedLng: Number(Number(c.longitude).toFixed(privacyPrecision)),
       }));
-  }, [complaints, selectedCategory, selectedPriority, selectedStatus, dateFrom, dateTo, privacyPrecision]);
+  }, [
+    complaints,
+    resolutionFilter,
+    selectedCategory,
+    selectedPriority,
+    selectedStatus,
+    dateFrom,
+    dateTo,
+    privacyPrecision,
+  ]);
+
+  // Count active vs resolved within complaints
+  const resolvedCount = complaints.filter((c) => c.status === 'resolved').length;
+  const activeCount = complaints.filter((c) => c.status !== 'resolved').length;
 
   // Initialize Leaflet map
   useEffect(() => {
@@ -119,7 +152,7 @@ export default function ConstituencyHeatmap({
     };
   }, [centerCoords]);
 
-  // Render markers / density layers
+  // Render individual interactive complaint markers
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layerGroup = layerGroupRef.current;
@@ -127,84 +160,121 @@ export default function ConstituencyHeatmap({
 
     layerGroup.clearLayers();
 
-    if (viewMode === 'density') {
-      // Build heatmap points: [lat, lng, intensity]
-      const heatPoints = mappedPoints.map((point) => {
-        const intensity =
-          point.priority === 'urgent' ? 1.0
-          : point.priority === 'high' ? 0.7
-          : point.priority === 'medium' ? 0.4
-          : 0.2;
-        return [point.computedLat, point.computedLng, intensity];
-      });
+    // Track duplicate coordinates so stacked complaints at the exact same spot remain individually clickable
+    const coordSeen = new Map();
 
-      if (heatPoints.length > 0) {
-        const heatLayer = L.heatLayer(heatPoints, {
-          radius: 28,
-          blur: 18,
-          maxZoom: 17,
-          max: 1.0,
-          gradient: { 0.2: '#38bdf8', 0.4: '#a3e635', 0.65: '#fbbf24', 1.0: '#e11d48' },
-        });
-        layerGroup.addLayer(heatLayer);
+    mappedPoints.forEach((point) => {
+      const isResolved = point.status === 'resolved';
+      const color = getMarkerColor(point.priority, point.status);
+
+      const coordKey = `${point.computedLat},${point.computedLng}`;
+      const dupIndex = coordSeen.get(coordKey) || 0;
+      coordSeen.set(coordKey, dupIndex + 1);
+
+      let displayLat = point.computedLat;
+      let displayLng = point.computedLng;
+      if (dupIndex > 0) {
+        const angle = dupIndex * 2.39996; // Golden angle spread (~137.5 deg)
+        const radius = 0.00014 * Math.sqrt(dupIndex);
+        displayLat = point.computedLat + radius * Math.cos(angle);
+        displayLng = point.computedLng + radius * Math.sin(angle);
       }
-    } else {
-      mappedPoints.forEach((point) => {
-        const color = getPriorityColor(point.priority);
-        // Render custom styled pin markers
-        const customIcon = L.divIcon({
-          className: 'custom-leaflet-marker',
-          html: `
-            <div style="
-              background-color: ${color};
-              width: 24px;
-              height: 24px;
-              border-radius: 50%;
-              border: 2px solid white;
-              box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              color: white;
-              font-size: 10px;
-              font-weight: bold;
-              cursor: pointer;
-            ">
-              ${point.priority === 'urgent' ? '!' : '•'}
-            </div>
-          `,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        });
 
-        const marker = L.marker([point.computedLat, point.computedLng], { icon: customIcon });
-
-        const popupContent = document.createElement('div');
-        popupContent.className = 'p-1 space-y-1 font-sans text-xs';
-        const popupTitle = document.createElement('p');
-        popupTitle.className = 'font-bold text-slate-900 leading-tight';
-        popupTitle.textContent = point.title || 'Public complaint';
-        const popupTicket = document.createElement('p');
-        popupTicket.className = 'text-[10px] text-slate-500 font-mono';
-        popupTicket.textContent = point.tracking_id || point.id.slice(0, 8);
-        const popupDetails = document.createElement('p');
-        popupDetails.className = 'text-[11px] text-slate-600 pt-1';
-        popupDetails.textContent = `${point.priority || 'unassigned'} · ${point.status || 'unknown'} · ${point.landmark || point.constituency || ''}`;
-        popupContent.append(popupTitle, popupTicket, popupDetails);
-
-        const btn = document.createElement('button');
-        btn.innerText = 'View Ticket Details';
-        btn.className = 'w-full mt-2 py-1 px-2 rounded-lg text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors cursor-pointer text-center';
-        btn.onclick = () => {
-          if (onSelectComplaint) onSelectComplaint(point);
-        };
-        popupContent.appendChild(btn);
-
-        marker.bindPopup(popupContent, { maxWidth: 260 });
-        layerGroup.addLayer(marker);
+      // Render custom styled pin markers
+      const customIcon = L.divIcon({
+        className: 'custom-leaflet-marker',
+        html: `
+          <div style="
+            background-color: ${color};
+            width: ${isResolved ? '26px' : '24px'};
+            height: ${isResolved ? '26px' : '24px'};
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: ${isResolved ? '12px' : '10px'};
+            font-weight: 800;
+            cursor: pointer;
+          ">
+            ${isResolved ? '✓' : point.priority === 'urgent' ? '!' : '•'}
+          </div>
+        `,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
       });
-    }
-  }, [mappedPoints, viewMode, onSelectComplaint]);
+
+      const marker = L.marker([displayLat, displayLng], { icon: customIcon });
+
+      const popupContent = document.createElement('div');
+      popupContent.className = 'p-1.5 space-y-1.5 font-sans text-xs';
+
+      // Header: Badge & Status
+      const badgeRow = document.createElement('div');
+      badgeRow.className = 'flex items-center justify-between gap-1';
+
+      const statusTag = document.createElement('span');
+      if (isResolved) {
+        statusTag.className =
+          'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
+        statusTag.textContent = '✓ RESOLVED';
+      } else {
+        statusTag.className = `px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+          point.priority === 'urgent'
+            ? 'bg-rose-100 text-rose-800'
+            : point.priority === 'high'
+            ? 'bg-orange-100 text-orange-800'
+            : point.priority === 'medium'
+            ? 'bg-amber-100 text-amber-800'
+            : 'bg-slate-100 text-slate-700'
+        }`;
+        statusTag.textContent = `${point.priority} Priority`;
+      }
+      badgeRow.appendChild(statusTag);
+
+      const ticketRef = document.createElement('span');
+      ticketRef.className = 'text-[10px] text-slate-500 font-mono font-bold';
+      ticketRef.textContent = point.tracking_id || point.id.slice(0, 8);
+      badgeRow.appendChild(ticketRef);
+
+      popupContent.appendChild(badgeRow);
+
+      // Title
+      const popupTitle = document.createElement('p');
+      popupTitle.className = 'font-bold text-slate-900 leading-tight pt-1';
+      popupTitle.textContent = point.title || 'Public complaint';
+      popupContent.appendChild(popupTitle);
+
+      // Details (category, locality & support count)
+      const popupDetails = document.createElement('p');
+      popupDetails.className = 'text-[11px] text-slate-600';
+      const supportText = typeof point.support_count === 'number' ? ` · ${point.support_count} supports` : '';
+      popupDetails.textContent = `${point.category} · ${point.formatted_address || point.landmark || point.constituency || 'Ward'}${supportText}`;
+      popupContent.appendChild(popupDetails);
+
+      // Resolution notes if resolved
+      if (isResolved && point.resolution_notes) {
+        const resNote = document.createElement('div');
+        resNote.className = 'p-2 rounded-lg bg-emerald-50 border border-emerald-100 text-[10px] text-emerald-900 leading-relaxed';
+        resNote.textContent = `Resolution: ${point.resolution_notes.slice(0, 100)}`;
+        popupContent.appendChild(resNote);
+      }
+
+      const btn = document.createElement('button');
+      btn.innerText = 'View Issue Details';
+      btn.className =
+        'w-full mt-2 py-1.5 px-2 rounded-xl text-[11px] font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors cursor-pointer text-center';
+      btn.onclick = () => {
+        if (onSelectComplaint) onSelectComplaint(point);
+      };
+      popupContent.appendChild(btn);
+
+      marker.bindPopup(popupContent, { maxWidth: 280 });
+      layerGroup.addLayer(marker);
+    });
+  }, [mappedPoints, onSelectComplaint]);
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
@@ -217,18 +287,58 @@ export default function ConstituencyHeatmap({
         <div>
           <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <MapPin className="w-4 h-4 text-rose-600" />
-            Constituency Grievance Heatmap &amp; Geographical Analytics
+            <span>Constituency Grievance Map &amp; Location Pins</span>
           </h3>
           <p className="text-xs text-slate-500">
-            Uses complaint coordinates stored in the database. Reports without valid coordinates are omitted.
+            Every complaint is plotted as an individual interactive pin. Resolved complaints render in <strong>GREEN</strong>; active issues are color-coded by citizen-supported priority.
           </p>
         </div>
 
-        {/* Filters */}
+        {/* Resolution Tabs: All / Active / Resolved */}
+        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl text-xs font-semibold self-start lg:self-auto">
+          <button
+            type="button"
+            onClick={() => setResolutionFilter('all')}
+            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+              resolutionFilter === 'all'
+                ? 'bg-white text-slate-900 shadow-xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            All Issues ({complaints.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setResolutionFilter('active')}
+            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+              resolutionFilter === 'active'
+                ? 'bg-white text-blue-700 shadow-xs font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Active Only ({activeCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setResolutionFilter('resolved')}
+            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1 ${
+              resolutionFilter === 'resolved'
+                ? 'bg-emerald-600 text-white shadow-xs font-bold'
+                : 'text-emerald-700 hover:text-emerald-900'
+            }`}
+          >
+            <Check className="w-3.5 h-3.5" />
+            Resolved Only ({resolvedCount})
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="px-4 sm:px-5 py-3 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 text-xs text-slate-500 mr-1">
+          <div className="flex items-center gap-1 text-slate-500 mr-1 font-semibold">
             <Filter className="w-3.5 h-3.5" />
-            <span>Filter:</span>
+            <span>Filters:</span>
           </div>
 
           <select
@@ -270,33 +380,25 @@ export default function ConstituencyHeatmap({
           </select>
 
           <label className="flex items-center gap-1 text-[10px] text-slate-500">
-            From<input aria-label="Filter from date" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="text-xs border border-slate-200 rounded-lg px-1.5 py-1" />
+            From
+            <input
+              aria-label="Filter from date"
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="text-xs border border-slate-200 rounded-lg px-1.5 py-1 bg-white"
+            />
           </label>
           <label className="flex items-center gap-1 text-[10px] text-slate-500">
-            To<input aria-label="Filter to date" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="text-xs border border-slate-200 rounded-lg px-1.5 py-1" />
+            To
+            <input
+              aria-label="Filter to date"
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="text-xs border border-slate-200 rounded-lg px-1.5 py-1 bg-white"
+            />
           </label>
-
-          {/* Toggle markers vs density */}
-          <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setViewMode('markers')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                viewMode === 'markers' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Pins
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('density')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                viewMode === 'density' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Heat Radii
-            </button>
-          </div>
         </div>
       </div>
 
@@ -326,43 +428,39 @@ export default function ConstituencyHeatmap({
             type="button"
             onClick={handleResetView}
             className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-600 cursor-pointer"
-            title="Recenter"
+            title="Recenter Map"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
         </div>
 
         {/* Legend */}
-        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-xs px-3 py-2 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-          {viewMode === 'density' ? (
-            <>
-              <div className="flex items-center gap-1.5">
-                <span className="w-16 h-2.5 rounded-full" style={{ background: 'linear-gradient(to right, #38bdf8, #a3e635, #fbbf24, #e11d48)' }} />
-              </div>
-              <span className="text-slate-500">Low → High Density</span>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-600" />
-                <span>Urgent</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-orange-600" />
-                <span>High</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
-                <span>Medium</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
-                <span>Low</span>
-              </div>
-            </>
-          )}
+        <div className="absolute bottom-3 left-3 z-10 bg-white/95 backdrop-blur-xs px-3 py-2 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-3 text-[11px] text-slate-700">
+          {/* RESOLVED GREEN MARKER */}
+          <div className="flex items-center gap-1.5 font-bold text-emerald-800">
+            <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px]">
+              ✓
+            </span>
+            <span>Resolved</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-600" />
+            <span>Urgent</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-orange-600" />
+            <span>High</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+            <span>Medium</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
+            <span>Low</span>
+          </div>
           <span className="text-slate-300">|</span>
-          <span className="font-semibold text-slate-800">{mappedPoints.length} Issues Mapped</span>
+          <span className="font-bold text-slate-900">{mappedPoints.length} Pins Displayed</span>
         </div>
       </div>
     </div>
