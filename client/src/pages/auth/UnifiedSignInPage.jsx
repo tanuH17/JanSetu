@@ -31,7 +31,7 @@ export default function UnifiedSignInPage() {
         footerPrompt="Are you a citizen without an account?"
       >
         {/* Role Portal Quick Tabs */}
-        <div className="mb-6 grid grid-cols-4 gap-1.5 p-1 bg-slate-100/80 rounded-2xl border border-slate-200/80 text-xs font-semibold">
+        <div className="mb-6 grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100/80 rounded-2xl border border-slate-200/80 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setSelectedRole('all')}

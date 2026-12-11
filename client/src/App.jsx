@@ -1,6 +1,8 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ROLES } from './lib/constants';
+import { initMobileBridge } from './lib/mobile';
 import PublicLayout from './components/layout/PublicLayout';
 import DashboardLayout from './components/layout/DashboardLayout';
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -29,10 +31,22 @@ import DepartmentProfilePage from './pages/department/DepartmentProfilePage';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import NotFoundPage from './pages/NotFoundPage';
 
+function MobileAppBridge() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const cleanup = initMobileBridge(navigate);
+    return cleanup;
+  }, [navigate]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <MobileAppBridge />
         <Routes>
           <Route element={<PublicLayout />}>
             <Route path="/" element={<LandingPage />} />

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bell, Check, CheckCheck, FileText, Megaphone, BarChart2, ShieldCheck } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
+import { showLocalNotification } from '../../lib/mobile';
 
 function formatRelativeTime(dateString) {
   if (!dateString) return '';
@@ -87,7 +88,12 @@ export default function NotificationBell() {
 
     fetchNotifications();
 
-    // Real-time subscription for instant alerts
+    const handleRefresh = () => {
+      fetchNotifications();
+    };
+    window.addEventListener('jansetu:refresh', handleRefresh);
+
+    // Real-time subscription for instant alerts + Android system notifications
     const channel = supabase
       .channel(`user-notifications-${user.id}`)
       .on(
@@ -98,7 +104,15 @@ export default function NotificationBell() {
           table: 'notifications',
           filter: `user_id=eq.${user.id}`,
         },
-        () => {
+        (payload) => {
+          if (payload.eventType === 'INSERT' && payload.new && !payload.new.is_read) {
+            showLocalNotification({
+              id: payload.new.id,
+              title: payload.new.title,
+              body: payload.new.message,
+              link: payload.new.link,
+            });
+          }
           fetchNotifications();
         }
       )
@@ -106,6 +120,7 @@ export default function NotificationBell() {
 
     return () => {
       mounted = false;
+      window.removeEventListener('jansetu:refresh', handleRefresh);
       supabase.removeChannel(channel);
     };
   }, [user]);
@@ -179,7 +194,7 @@ export default function NotificationBell() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="fixed inset-x-3 top-16 sm:absolute sm:inset-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
           {/* Header */}
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
             <div className="flex items-center gap-2">

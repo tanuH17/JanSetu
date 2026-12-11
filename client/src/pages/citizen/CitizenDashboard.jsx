@@ -147,8 +147,40 @@ export default function CitizenDashboard() {
     }
 
     loadDashboardData();
+
+    const handleRefresh = () => {
+      loadDashboardData();
+    };
+    window.addEventListener('jansetu:refresh', handleRefresh);
+
+    let realtimeChannel = null;
+    if (isSupabaseConfigured && user) {
+      realtimeChannel = supabase
+        .channel(`citizen-dashboard-${user.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'complaints' },
+          () => loadDashboardData()
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'announcements' },
+          () => loadDashboardData()
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'public_projects' },
+          () => loadDashboardData()
+        )
+        .subscribe();
+    }
+
     return () => {
       mounted = false;
+      window.removeEventListener('jansetu:refresh', handleRefresh);
+      if (realtimeChannel) {
+        supabase.removeChannel(realtimeChannel);
+      }
     };
   }, [user, constituency, district]);
 
@@ -257,37 +289,37 @@ export default function CitizenDashboard() {
       </div>
 
       {/* 2. Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Awaiting Review</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{submittedCount}</p>
-            <span className="text-[11px] text-amber-600 font-medium">Pending assignment</span>
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="bg-white p-3 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">Awaiting</p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1">{submittedCount}</p>
+            <span className="hidden sm:inline text-[11px] text-amber-600 font-medium">Pending assignment</span>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-            <Clock className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">In Progress</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{inProgressCount}</p>
-            <span className="text-[11px] text-sky-600 font-medium">Assigned to department</span>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold">
-            <Building2 className="w-5 h-5" />
+          <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold shrink-0">
+            <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Resolved Issues</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{resolvedCount}</p>
-            <span className="text-[11px] text-emerald-600 font-medium">From available records</span>
+        <div className="bg-white p-3 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">In Progress</p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1">{inProgressCount}</p>
+            <span className="hidden sm:inline text-[11px] text-sky-600 font-medium">Assigned to department</span>
           </div>
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-            <ShieldCheck className="w-5 h-5" />
+          <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold shrink-0">
+            <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white p-3 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider truncate">Resolved</p>
+            <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1">{resolvedCount}</p>
+            <span className="hidden sm:inline text-[11px] text-emerald-600 font-medium">From available records</span>
+          </div>
+          <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+            <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
         </div>
       </div>

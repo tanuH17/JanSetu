@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES, ROLE_CONFIG } from '../../lib/constants';
 import RoleBadge from '../common/RoleBadge';
 import SupabaseSetupNotice from '../common/SupabaseSetupNotice';
 import NotificationBell from '../notifications/NotificationBell';
+import PullToRefresh from '../common/PullToRefresh';
+import { triggerAppRefresh } from '../../lib/mobile';
 import { resolvePrivateMediaUrl } from '../../lib/media';
 import {
   LayoutDashboard,
@@ -19,12 +21,14 @@ import {
   Home,
   CheckCircle2,
   Users,
+  Briefcase,
 } from 'lucide-react';
 
 export default function DashboardLayout() {
   const { user, profile, signOut } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [avatarView, setAvatarView] = useState({ source: null, url: null });
+  const mainScrollRef = useRef(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -83,12 +87,30 @@ export default function DashboardLayout() {
   };
 
   const navLinks = getNavLinks();
+  const dashboardPath = config?.dashboardPath || '/citizen/dashboard';
+
+  const handleSectionNav = (e, sectionHash) => {
+    e.preventDefault();
+    const targetId = sectionHash?.replace('#', '');
+    if (location.pathname !== dashboardPath) {
+      navigate(dashboardPath);
+      if (targetId) {
+        setTimeout(() => {
+          document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+        }, 250);
+      }
+      return;
+    }
+    if (targetId) {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+    <div className="h-dvh flex flex-col bg-slate-100 text-slate-900 overflow-hidden">
       <SupabaseSetupNotice />
 
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Desktop Sidebar */}
         <aside className="hidden md:flex flex-col w-64 bg-white border-r border-slate-200">
           {/* Brand header */}
@@ -240,6 +262,19 @@ export default function DashboardLayout() {
               <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
                 {navLinks.map((item) => {
                   const Icon = item.icon;
+                  if (item.isSection) {
+                    return (
+                      <a
+                        key={item.name}
+                        href={item.path}
+                        onClick={() => setSidebarOpen(false)}
+                        className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-xl"
+                      >
+                        <Icon className="w-4 h-4 text-slate-500" />
+                        <span>{item.name}</span>
+                      </a>
+                    );
+                  }
                   return (
                     <Link
                       key={item.name}
@@ -271,33 +306,35 @@ export default function DashboardLayout() {
         )}
 
         {/* Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-          {/* Top header */}
-          <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-30">
-            <div className="flex items-center gap-3">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {/* Top header (Fixed) */}
+          <header className="h-14 sm:h-16 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-8 flex items-center justify-between z-30">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 onClick={() => setSidebarOpen(true)}
                 type="button"
-                className="md:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="md:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
                 aria-label="Open sidebar"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div>
-                <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">
                   {config?.name || 'Account'} portal
                 </h2>
-                <p className="text-[11px] text-slate-500 hidden sm:block">
+                <p className="text-[11px] text-slate-500 hidden sm:block truncate">
                   Verified Jurisdiction: {profile?.constituency || profile?.district || 'Lucknow, Uttar Pradesh'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               {/* Database-backed Notification Bell */}
               <NotificationBell />
 
-              <RoleBadge role={userRole} />
+              <div className="hidden xs:block sm:block">
+                <RoleBadge role={userRole} />
+              </div>
 
               {/* Profile Avatar Quick Link in Top Header */}
               <Link
@@ -305,10 +342,10 @@ export default function DashboardLayout() {
                 className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-xs overflow-hidden flex-shrink-0 hover:ring-2 hover:ring-blue-500 transition-all border border-slate-200"
                 title="View Profile & Settings"
               >
-                {profile?.avatar_url ? (
+                {avatarUrl ? (
                   <img
-                    src={profile.avatar_url}
-                    alt={profile.full_name || 'Profile'}
+                    src={avatarUrl}
+                    alt={profile?.full_name || 'Profile'}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -327,10 +364,70 @@ export default function DashboardLayout() {
             </div>
           </header>
 
-          {/* Dynamic Content */}
-          <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
-            <Outlet />
+          {/* Dynamic Content (Independently Scrollable) */}
+          <main ref={mainScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3 sm:p-8 pb-6 md:pb-8 max-w-7xl w-full mx-auto">
+            <PullToRefresh
+              scrollContainerRef={mainScrollRef}
+              onRefresh={() => triggerAppRefresh('pull')}
+            >
+              <Outlet />
+            </PullToRefresh>
           </main>
+
+          {/* Mobile Bottom Navigation Bar (Fixed 5-tab) */}
+          <nav
+            aria-label="Mobile Navigation"
+            className="md:hidden shrink-0 z-40 bg-white border-t border-slate-200 shadow-lg"
+          >
+            <div className="grid grid-cols-5 h-16">
+              <Link
+                to={dashboardPath}
+                className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                  location.pathname === dashboardPath
+                    ? 'text-blue-600'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Home className="w-5 h-5" />
+                <span>Home</span>
+              </Link>
+              <button
+                type="button"
+                onClick={(e) => handleSectionNav(e, navLinks.find((l) => l.isSection)?.path || '#my-complaints')}
+                className="min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+              >
+                <FileText className="w-5 h-5" />
+                <span>Complaints</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleSectionNav(e, '#public-projects')}
+                className="min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+              >
+                <Briefcase className="w-5 h-5" />
+                <span>Services</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleSectionNav(e, '#announcements')}
+                className="min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+              >
+                <Bell className="w-5 h-5" />
+                <span>Alerts</span>
+              </button>
+              <Link
+                to={config?.profilePath || '/citizen/profile'}
+                className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                  location.pathname === (config?.profilePath || '/citizen/profile')
+                    ? 'text-blue-600'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <User className="w-5 h-5" />
+                <span>Profile</span>
+              </Link>
+            </div>
+          </nav>
         </div>
       </div>
     </div>
