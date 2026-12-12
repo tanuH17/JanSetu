@@ -17,6 +17,7 @@ import SurveyPollWidget from '../../components/surveys/SurveyPollWidget';
 import ComplaintDetailsModal from '../../components/complaints/ComplaintDetailsModal';
 import ConstituencyHeatmap from '../../components/analytics/ConstituencyHeatmap';
 import AnalyticsReportsCard from '../../components/analytics/AnalyticsReportsCard';
+import ConstituencyFeedbackSection from '../../components/representative/ConstituencyFeedbackSection';
 import {
   Shield,
   FileText,
@@ -43,6 +44,7 @@ export default function RepresentativeDashboard() {
   const [complaints, setComplaints] = useState([]);
   const [projects, setProjects] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
+  const [feedbackList, setFeedbackList] = useState([]);
   const [upvotes, setUpvotes] = useState({});
   const [priorityThresholds, setPriorityThresholds] = useState(DEFAULT_PRIORITY_THRESHOLDS);
   const [dataError, setDataError] = useState(null);
@@ -128,6 +130,15 @@ export default function RepresentativeDashboard() {
           if (projectsData) setProjects(projectsData);
           if (announcementsData) setAnnouncements(announcementsData);
         }
+
+        // Query citizen feedback for this constituency (enforced by RLS)
+        const { data: feedbackData, error: feedbackError } = await supabase
+          .from('complaint_feedback')
+          .select('id, complaint_id, rating, feedback_comment, created_at, complaints(id, title, tracking_id, constituency, departments(name))')
+          .order('created_at', { ascending: false });
+        if (!feedbackError && mounted && feedbackData) {
+          setFeedbackList(feedbackData);
+        }
       } catch {
         if (mounted) setDataError('Constituency records could not be loaded. Refresh the page to try again.');
       } finally {
@@ -180,10 +191,14 @@ export default function RepresentativeDashboard() {
     return matchStatus && matchCategory && matchSearch;
   });
 
-  // Top supported community concerns (sorted by upvotes)
+  // Active, unresolved constituency complaints (Pending Action & In Progress), sorted by upvotes desc then newest first
   const topSupportedComplaints = complaintsWithPriority
-    .filter((c) => c.support_count > 0)
-    .slice(0, 4);
+    .filter((c) => ['submitted', 'under_review', 'assigned', 'in_progress'].includes(c.status))
+    .sort((a, b) => {
+      const supportDiff = (upvotes[b.id] ?? b.support_count ?? 0) - (upvotes[a.id] ?? a.support_count ?? 0);
+      if (supportDiff !== 0) return supportDiff;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
 
   // Real database metrics calculation
   const totalCount = complaints.length;
@@ -511,11 +526,11 @@ export default function RepresentativeDashboard() {
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-slate-900 truncate">{item.title}</p>
-                    <p className="text-[11px] text-slate-500">{item.landmark || item.category}</p>
+                    <p className="text-[11px] text-slate-500">{item.landmark || item.location_text || item.constituency || item.category}</p>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
-                      <ThumbsUp className="w-3 h-3" /> {upvotes[item.id]} Supports
+                      <ThumbsUp className="w-3 h-3" /> {upvotes[item.id] ?? item.support_count ?? 0} Supports
                     </span>
                     <StatusBadge status={item.status} />
                   </div>
@@ -675,6 +690,9 @@ export default function RepresentativeDashboard() {
           subtitle="Constituency-wide resolution rates, category distributions, and CSV export."
         />
       </section>
+
+      {/* 7. Citizen Resolution Feedback */}
+      <ConstituencyFeedbackSection feedbackList={feedbackList} loading={loading} />
 
       {/* Modals */}
       <UpdateComplaintModal
