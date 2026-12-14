@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { ROLES, DEFAULT_PRIORITY_THRESHOLDS, calculateDynamicPriority } from '../../lib/constants';
+import { ROLES, DEFAULT_PRIORITY_THRESHOLDS, calculateDynamicPriority, getResolutionMetrics } from '../../lib/constants';
 import { resolvePublicProjectMediaUrl } from '../../lib/media';
 import RoleBadge from '../../components/common/RoleBadge';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -32,6 +32,7 @@ import {
   ShieldAlert,
   Check,
   Star,
+  XCircle,
 } from 'lucide-react';
 
 export default function CitizenDashboard() {
@@ -48,11 +49,14 @@ export default function CitizenDashboard() {
   const [lodgeModalOpen, setLodgeModalOpen] = useState(false);
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
+  const [deepLinkedComplaint, setDeepLinkedComplaint] = useState(null);
   const [selectedProject, setSelectedProject] = useState(null);
   const [schemesModalOpen, setSchemesModalOpen] = useState(false);
   const [feedbackByComplaint, setFeedbackByComplaint] = useState({});
   const [feedbackComplaint, setFeedbackComplaint] = useState(null);
   const [feedbackSuccess, setFeedbackSuccess] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const handleComplaintSubmitted = (newComplaint) => {
     setComplaints((prev) => [newComplaint, ...prev]);
@@ -195,10 +199,56 @@ export default function CitizenDashboard() {
     setUpvotes((prev) => ({ ...prev, [complaintId]: { count: Math.max(0, current.count + (current.userVoted ? -1 : 1)), userVoted: !current.userVoted } }));
   };
 
+  // Deep-link handling: open complaint details automatically when ?complaintId= is present
+  const deepLinkedId = searchParams.get('complaintId');
+  const localDeepLinkedMatch = deepLinkedId
+    ? complaints.find((c) => c.id === deepLinkedId) || communityComplaints.find((c) => c.id === deepLinkedId)
+    : null;
+
+  useEffect(() => {
+    if (!deepLinkedId || localDeepLinkedMatch || !isSupabaseConfigured || !user) return;
+    let active = true;
+    supabase
+      .from('complaints')
+      .select('*, departments(name, code)')
+      .eq('id', deepLinkedId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active && data) setDeepLinkedComplaint(data);
+      });
+    return () => {
+      active = false;
+    };
+  }, [deepLinkedId, localDeepLinkedMatch, user]);
+
+  const activeDetailsComplaint =
+    selectedComplaint ||
+    (deepLinkedId ? localDeepLinkedMatch || (deepLinkedComplaint?.id === deepLinkedId ? deepLinkedComplaint : null) : null);
+
   // Metrics
   const submittedCount = complaints.filter((c) => c.status === 'submitted').length;
-  const inProgressCount = complaints.filter((c) => ['assigned', 'in_progress', 'under_review'].includes(c.status)).length;
+  const awaitingVerificationCount = complaints.filter((c) => c.status === 'under_review').length;
+  const pendingCount = complaints.filter((c) => ['submitted', 'under_review'].includes(c.status)).length;
+  const inProgressCount = complaints.filter((c) => ['assigned', 'in_progress'].includes(c.status)).length;
   const resolvedCount = complaints.filter((c) => c.status === 'resolved').length;
+  const rejectedCount = complaints.filter((c) => c.status === 'rejected').length;
+
+  const handleCardFilter = (nextFilter) => {
+    setStatusFilter((prev) => (prev === nextFilter ? '' : nextFilter));
+    const el = document.getElementById('my-complaints');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const filteredMyComplaints = useMemo(() => {
+    if (!statusFilter) return complaints;
+    if (statusFilter === 'pending') {
+      return complaints.filter((c) => ['submitted', 'under_review'].includes(c.status));
+    }
+    if (statusFilter === 'in_progress_group') {
+      return complaints.filter((c) => ['assigned', 'in_progress'].includes(c.status));
+    }
+    return complaints.filter((c) => c.status === statusFilter);
+  }, [complaints, statusFilter]);
 
   // Sorted community complaints by unique citizen support count descending
   const sortedCommunityComplaints = useMemo(() => {
@@ -274,40 +324,44 @@ export default function CitizenDashboard() {
         </div>
       </div>
 
-      {/* 2. Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Awaiting Review</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{submittedCount}</p>
-            <span className="text-[11px] text-amber-600 font-medium">Pending assignment</span>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-            <Clock className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">In Progress</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{inProgressCount}</p>
-            <span className="text-[11px] text-sky-600 font-medium">Assigned to department</span>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold">
-            <Building2 className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Resolved Issues</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{resolvedCount}</p>
-            <span className="text-[11px] text-emerald-600 font-medium">From available records</span>
-          </div>
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-        </div>
+      {/* 2. Clickable Status Metrics */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {[
+          { key: 'submitted', label: 'Submitted', count: submittedCount, sub: 'New tickets', color: 'amber', icon: FileText },
+          { key: 'under_review', label: 'Awaiting Verification', count: awaitingVerificationCount, sub: 'Under review', color: 'blue', icon: Clock },
+          { key: 'pending', label: 'Pending', count: pendingCount, sub: 'Awaiting action', color: 'indigo', icon: Clock },
+          { key: 'in_progress_group', label: 'In Progress', count: inProgressCount, sub: 'Active work', color: 'sky', icon: Building2 },
+          { key: 'resolved', label: 'Resolved', count: resolvedCount, sub: 'Completed', color: 'emerald', icon: ShieldCheck },
+          { key: 'rejected', label: 'Rejected', count: rejectedCount, sub: 'Cancelled', color: 'rose', icon: XCircle },
+        ].map((card) => {
+          const Icon = card.icon;
+          const isActive = statusFilter === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => handleCardFilter(card.key)}
+              className={`bg-white p-4 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 hover:shadow-md ${
+                isActive
+                  ? 'border-blue-600 ring-2 ring-blue-100 shadow-sm'
+                  : 'border-slate-200/80 shadow-xs hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider leading-tight">
+                  {card.label}
+                </span>
+                <Icon className={`w-4 h-4 text-${card.color}-600 flex-shrink-0`} />
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-slate-900">{card.count}</p>
+                <span className={`text-[10px] font-medium text-${card.color}-600`}>
+                  {isActive ? 'Filtered • Click to reset' : card.sub}
+                </span>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* 3. Quick Action Cards */}
@@ -388,20 +442,33 @@ export default function CitizenDashboard() {
       <section id="my-complaints" className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">My Registered Complaints</h2>
+            <h2 className="text-lg font-bold text-slate-900">
+              My Registered Complaints ({filteredMyComplaints.length})
+            </h2>
             <p className="text-xs text-slate-500">
               Personal grievances submitted by your account and secured by PostgreSQL Row Level Security.
             </p>
           </div>
 
-          <button
-            onClick={() => setLodgeModalOpen(true)}
-            type="button"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-xs cursor-pointer self-start sm:self-auto"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Lodge Complaint</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {statusFilter && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('')}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 cursor-pointer"
+              >
+                Show All ({complaints.length})
+              </button>
+            )}
+            <button
+              onClick={() => setLodgeModalOpen(true)}
+              type="button"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-xs cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Lodge Complaint</span>
+            </button>
+          </div>
         </div>
 
         {feedbackSuccess && (
@@ -418,9 +485,22 @@ export default function CitizenDashboard() {
             actionLabel="Lodge a Civic Issue"
             onAction={() => setLodgeModalOpen(true)}
           />
+        ) : filteredMyComplaints.length === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-500 space-y-2">
+            <p>No complaints match the selected status filter.</p>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('')}
+              className="text-blue-600 font-semibold hover:underline cursor-pointer"
+            >
+              Clear filter &amp; view all complaints
+            </button>
+          </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {complaints.map((item) => (
+            {filteredMyComplaints.map((item) => {
+              const resMetrics = getResolutionMetrics(item);
+              return (
               <div
                 key={item.id}
                 className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 rounded-xl px-2 -mx-2 transition-colors"
@@ -458,10 +538,19 @@ export default function CitizenDashboard() {
                     )}
                   </div>
                   <p className="text-xs text-slate-500 line-clamp-2">{item.description}</p>
-                  <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-1">
+                  {item.status === 'rejected' && item.rejection_reason && (
+                    <p className="text-[11px] text-rose-700 font-medium">
+                      Rejection Reason: {item.rejection_reason}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
                     <span>Department: {item.departments?.name || 'Assigned Division'}</span>
                     <span>•</span>
                     <span>Date: {new Date(item.created_at).toLocaleDateString()}</span>
+                    <span>•</span>
+                    <span className="font-medium text-slate-600">
+                      Resolution: {resMetrics.resolutionLabel}
+                    </span>
                   </div>
                 </div>
 
@@ -497,7 +586,8 @@ export default function CitizenDashboard() {
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -726,12 +816,19 @@ export default function CitizenDashboard() {
       />
 
       <ComplaintDetailsModal
-        isOpen={!!selectedComplaint}
-        complaint={selectedComplaint}
-        supportCount={selectedComplaint ? (upvotes[selectedComplaint.id]?.count ?? selectedComplaint.support_count ?? 0) : 0}
-        userSupported={selectedComplaint ? Boolean(upvotes[selectedComplaint.id]?.userVoted) : false}
-        onToggleSupport={selectedComplaint && selectedComplaint.citizen_id !== user?.id ? handleToggleUpvote : undefined}
-        onClose={() => setSelectedComplaint(null)}
+        isOpen={!!activeDetailsComplaint}
+        complaint={activeDetailsComplaint}
+        supportCount={activeDetailsComplaint ? (upvotes[activeDetailsComplaint.id]?.count ?? activeDetailsComplaint.support_count ?? 0) : 0}
+        userSupported={activeDetailsComplaint ? Boolean(upvotes[activeDetailsComplaint.id]?.userVoted) : false}
+        onToggleSupport={activeDetailsComplaint && activeDetailsComplaint.citizen_id !== user?.id ? handleToggleUpvote : undefined}
+        onClose={() => {
+          setSelectedComplaint(null);
+          setDeepLinkedComplaint(null);
+          if (searchParams.has('complaintId')) {
+            searchParams.delete('complaintId');
+            setSearchParams(searchParams, { replace: true });
+          }
+        }}
       />
 
       <ProjectDetailsModal

@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { ROLES, COMPLAINT_STATUSES, DEFAULT_PRIORITY_THRESHOLDS, calculateDynamicPriority } from '../../lib/constants';
+import { ROLES, COMPLAINT_STATUSES, DEFAULT_PRIORITY_THRESHOLDS, calculateDynamicPriority, getResolutionMetrics } from '../../lib/constants';
 import { resolvePublicProjectMediaUrl } from '../../lib/media';
 import RoleBadge from '../../components/common/RoleBadge';
 import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
 import Alert from '../../components/common/Alert';
 import UpdateComplaintModal from '../../components/complaints/UpdateComplaintModal';
+import RejectComplaintModal from '../../components/complaints/RejectComplaintModal';
 import CreateAnnouncementModal from '../../components/announcements/CreateAnnouncementModal';
 import CreateSurveyModal from '../../components/surveys/CreateSurveyModal';
 import CreateProjectModal from '../../components/projects/CreateProjectModal';
@@ -37,6 +38,7 @@ import {
   ThumbsUp,
   User,
   Building2,
+  XCircle,
 } from 'lucide-react';
 
 export default function RepresentativeDashboard() {
@@ -53,13 +55,17 @@ export default function RepresentativeDashboard() {
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
+  const [filterPriority, setFilterPriority] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // Modals
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [selectedProject, setSelectedProject] = useState(null);
   const [detailsComplaint, setDetailsComplaint] = useState(null);
+  const [deepLinkedComplaint, setDeepLinkedComplaint] = useState(null);
   const [announceModalOpen, setAnnounceModalOpen] = useState(false);
   const [surveyModalOpen, setSurveyModalOpen] = useState(false);
   const [projectModalOpen, setProjectModalOpen] = useState(false);
@@ -179,16 +185,48 @@ export default function RepresentativeDashboard() {
       return new Date(b.created_at) - new Date(a.created_at);
     });
 
+  // Deep-link handling: open complaint details automatically when ?complaintId= is present
+  const deepLinkedId = searchParams.get('complaintId');
+  const localDeepLinkedMatch = deepLinkedId ? complaints.find((c) => c.id === deepLinkedId) : null;
+  useEffect(() => {
+    if (!deepLinkedId || localDeepLinkedMatch || !isSupabaseConfigured || !user) return;
+    let active = true;
+    supabase
+      .from('complaints')
+      .select('*, departments(name, code)')
+      .eq('id', deepLinkedId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active && data) setDeepLinkedComplaint(data);
+      });
+    return () => { active = false; };
+  }, [deepLinkedId, localDeepLinkedMatch, user]);
+
+  const activeDetailsComplaint =
+    detailsComplaint ||
+    (deepLinkedId ? localDeepLinkedMatch || (deepLinkedComplaint?.id === deepLinkedId ? deepLinkedComplaint : null) : null);
+
   // Filtered and searched complaints (preserving support-count order)
   const filteredComplaints = complaintsWithPriority.filter((c) => {
-    const matchStatus = !filterStatus || c.status === filterStatus;
+    const matchStatus = !filterStatus
+      ? true
+      : filterStatus === 'pending'
+      ? ['submitted', 'under_review'].includes(c.status)
+      : filterStatus === 'in_progress_group'
+      ? ['assigned', 'in_progress'].includes(c.status)
+      : c.status === filterStatus;
+    const matchPriority = !filterPriority
+      ? true
+      : filterPriority === 'urgent_high'
+      ? ['urgent', 'high'].includes(c.priority) && !['resolved', 'rejected'].includes(c.status)
+      : c.priority === filterPriority;
     const matchCategory = !filterCategory || c.category === filterCategory;
     const matchSearch =
       !searchQuery ||
       c.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (c.tracking_id && c.tracking_id.toLowerCase().includes(searchQuery.toLowerCase())) ||
       c.description.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchStatus && matchCategory && matchSearch;
+    return matchStatus && matchPriority && matchCategory && matchSearch;
   });
 
   // Active, unresolved constituency complaints (Pending Action & In Progress), sorted by upvotes desc then newest first
@@ -202,10 +240,21 @@ export default function RepresentativeDashboard() {
 
   // Real database metrics calculation
   const totalCount = complaints.length;
+  const awaitingApprovalCount = complaints.filter((c) => c.status === 'submitted').length;
   const pendingCount = complaints.filter((c) => ['submitted', 'under_review'].includes(c.status)).length;
   const inProgressCount = complaints.filter((c) => ['assigned', 'in_progress'].includes(c.status)).length;
   const resolvedCount = complaints.filter((c) => c.status === 'resolved').length;
-  const priorityCount = complaintsWithPriority.filter((c) => ['high', 'urgent'].includes(c.priority)).length;
+  const rejectedCount = complaints.filter((c) => c.status === 'rejected').length;
+  const priorityCount = complaintsWithPriority.filter(
+    (c) => ['high', 'urgent'].includes(c.priority) && !['resolved', 'rejected'].includes(c.status)
+  ).length;
+
+  const handleCardFilter = ({ status = '', priority = '' }) => {
+    setFilterStatus(status);
+    setFilterPriority(priority);
+    const el = document.getElementById('complaints-section');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <div className="space-y-8">
@@ -286,52 +335,44 @@ export default function RepresentativeDashboard() {
         </div>
       </div>
 
-      {/* 2. Overview Metrics Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Grievances</p>
-            <BarChart3 className="w-4 h-4 text-blue-600" />
-          </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{totalCount}</p>
-          <span className="text-[10px] text-slate-400">In {constituency}</span>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Pending Action</p>
-            <Clock className="w-4 h-4 text-amber-600" />
-          </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{pendingCount}</p>
-          <span className="text-[10px] text-amber-600 font-medium">Under Triage</span>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">In Progress</p>
-            <FolderGit2 className="w-4 h-4 text-sky-600" />
-          </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{inProgressCount}</p>
-          <span className="text-[10px] text-sky-600 font-medium">With Department</span>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Resolved</p>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{resolvedCount}</p>
-          <span className="text-[10px] text-emerald-600 font-medium">Documented Action</span>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Urgent / High</p>
-            <Shield className="w-4 h-4 text-rose-600" />
-          </div>
-          <p className="text-2xl font-bold text-rose-600 mt-2">{priorityCount}</p>
-          <span className="text-[10px] text-rose-500 font-medium">High Priority</span>
-        </div>
+      {/* 2. Clickable Overview Metrics Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        {[
+          { id: 'all', label: 'Total', count: totalCount, sub: constituency, status: '', priority: '', icon: BarChart3, color: 'blue', active: !filterStatus && !filterPriority },
+          { id: 'submitted', label: 'Awaiting Approval', count: awaitingApprovalCount, sub: 'Submitted', status: 'submitted', priority: '', icon: FileText, color: 'amber', active: filterStatus === 'submitted' },
+          { id: 'pending', label: 'Pending', count: pendingCount, sub: 'Under Triage', status: 'pending', priority: '', icon: Clock, color: 'indigo', active: filterStatus === 'pending' },
+          { id: 'in_progress', label: 'In Progress', count: inProgressCount, sub: 'With Dept', status: 'in_progress_group', priority: '', icon: FolderGit2, color: 'sky', active: filterStatus === 'in_progress_group' },
+          { id: 'resolved', label: 'Resolved', count: resolvedCount, sub: 'Completed', status: 'resolved', priority: '', icon: CheckCircle2, color: 'emerald', active: filterStatus === 'resolved' },
+          { id: 'rejected', label: 'Rejected', count: rejectedCount, sub: 'Cancelled', status: 'rejected', priority: '', icon: XCircle, color: 'rose', active: filterStatus === 'rejected' },
+          { id: 'urgent', label: 'Urgent / High', count: priorityCount, sub: 'Priority', status: '', priority: 'urgent_high', icon: Shield, color: 'rose', active: filterPriority === 'urgent_high' },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => handleCardFilter({ status: card.status, priority: card.priority })}
+              className={`bg-white p-4 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 hover:shadow-md ${
+                card.active
+                  ? 'border-blue-600 ring-2 ring-blue-100 shadow-sm'
+                  : 'border-slate-200/80 shadow-xs hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between w-full">
+                <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider leading-tight">{card.label}</p>
+                <Icon className={`w-4 h-4 text-${card.color}-600 flex-shrink-0`} />
+              </div>
+              <div>
+                <p className={`text-2xl font-bold ${card.id === 'urgent' || card.id === 'rejected' ? 'text-rose-600' : 'text-slate-900'}`}>
+                  {card.count}
+                </p>
+                <span className={`text-[10px] font-medium text-${card.color}-600 truncate block`}>
+                  {card.active ? 'Active filter' : card.sub}
+                </span>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* 3. Complaint Management Section */}
@@ -386,12 +427,12 @@ export default function RepresentativeDashboard() {
               </select>
             )}
 
-            {(filterStatus || filterCategory || searchQuery) && (
+            {(filterStatus || filterPriority || filterCategory || searchQuery) && (
               <button
-                onClick={() => { setFilterStatus(''); setFilterCategory(''); setSearchQuery(''); }}
-                className="text-xs text-rose-600 hover:underline cursor-pointer"
+                onClick={() => { setFilterStatus(''); setFilterPriority(''); setFilterCategory(''); setSearchQuery(''); }}
+                className="text-xs text-rose-600 font-semibold hover:underline cursor-pointer"
               >
-                Clear
+                Clear ({filteredComplaints.length} shown)
               </button>
             )}
           </div>
@@ -425,12 +466,15 @@ export default function RepresentativeDashboard() {
                   <th className="p-3">Assigned Department</th>
                   <th className="p-3">Status</th>
                   <th className="p-3">Support</th>
-                  <th className="p-3">Reported On</th>
+                  <th className="p-3">Reported / Duration</th>
                   <th className="p-3">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredComplaints.map((item) => (
+                {filteredComplaints.map((item) => {
+                  const resMetrics = getResolutionMetrics(item);
+                  const canReject = !['resolved', 'rejected'].includes(item.status);
+                  return (
                   <tr key={item.id} className="hover:bg-slate-50 transition-colors">
                     <td className="p-3">
                       <span className="font-mono text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
@@ -445,6 +489,11 @@ export default function RepresentativeDashboard() {
                       >
                         {item.title}
                       </button>
+                      {item.status === 'rejected' && item.rejection_reason && (
+                        <span className="text-[10px] text-rose-600 font-normal block truncate">
+                          Reason: {item.rejection_reason}
+                        </span>
+                      )}
                     </td>
                     <td className="p-3 text-slate-500">{item.category || '—'}</td>
                     <td className="p-3">
@@ -465,15 +514,26 @@ export default function RepresentativeDashboard() {
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleDateString()}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      <div>{new Date(item.created_at).toLocaleDateString()}</div>
+                      <div className="text-[10px] text-slate-500 font-medium">{resMetrics.resolutionLabel}</div>
+                    </td>
                     <td className="p-3">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           onClick={() => { setSelectedComplaint(item); setUpdateModalOpen(true); }}
                           className="px-2.5 py-1 rounded-lg text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors cursor-pointer"
                         >
                           Review &amp; Route
                         </button>
+                        {canReject && (
+                          <button
+                            onClick={() => { setSelectedComplaint(item); setRejectModalOpen(true); }}
+                            className="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        )}
                         <button
                           onClick={() => setDetailsComplaint(item)}
                           className="text-xs text-slate-400 hover:text-slate-700 underline cursor-pointer"
@@ -483,7 +543,8 @@ export default function RepresentativeDashboard() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -702,11 +763,25 @@ export default function RepresentativeDashboard() {
         onUpdated={handleComplaintUpdated}
       />
 
+      <RejectComplaintModal
+        isOpen={rejectModalOpen}
+        complaint={selectedComplaint}
+        onClose={() => { setRejectModalOpen(false); setSelectedComplaint(null); }}
+        onRejected={handleComplaintUpdated}
+      />
+
       <ComplaintDetailsModal
-        isOpen={!!detailsComplaint}
-        complaint={detailsComplaint}
-        supportCount={detailsComplaint ? (upvotes[detailsComplaint.id] ?? detailsComplaint.support_count ?? 0) : 0}
-        onClose={() => setDetailsComplaint(null)}
+        isOpen={!!activeDetailsComplaint}
+        complaint={activeDetailsComplaint}
+        supportCount={activeDetailsComplaint ? (upvotes[activeDetailsComplaint.id] ?? activeDetailsComplaint.support_count ?? 0) : 0}
+        onClose={() => {
+          setDetailsComplaint(null);
+          setDeepLinkedComplaint(null);
+          if (searchParams.has('complaintId')) {
+            searchParams.delete('complaintId');
+            setSearchParams(searchParams, { replace: true });
+          }
+        }}
       />
 
       <ProjectDetailsModal

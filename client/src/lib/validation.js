@@ -65,6 +65,34 @@ export function validatePasswordConfirmation(password, confirmPassword) {
   return null;
 }
 
+// Allows letters (Latin + Unicode letters), spaces, dots (e.g. "S. K."), apostrophes, and hyphens
+const VALID_NAME_REGEX = /^[\p{L}\s.'-]+$/u;
+
+/**
+ * Validates individual name parts (First Name / Last Name)
+ * - Disallows digits and invalid special characters
+ * - Allows spaces and common Indian naming conventions (initials, multi-part names)
+ */
+export function validatePersonName(name, label = 'Name', minLength = 2) {
+  if (!name || typeof name !== 'string' || !name.trim()) {
+    return `${label} is required.`;
+  }
+  const trimmed = name.trim().replace(/\s+/g, ' ');
+  if (trimmed.length < minLength) {
+    return `${label} must be at least ${minLength} character${minLength === 1 ? '' : 's'}.`;
+  }
+  if (trimmed.length > 50) {
+    return `${label} cannot exceed 50 characters.`;
+  }
+  if (/[0-9]/.test(trimmed)) {
+    return `${label} cannot contain numbers.`;
+  }
+  if (!VALID_NAME_REGEX.test(trimmed)) {
+    return `${label} can only contain letters, spaces, periods (.), hyphens (-), and apostrophes (').`;
+  }
+  return null;
+}
+
 /**
  * Validates full name
  */
@@ -72,12 +100,18 @@ export function validateFullName(name) {
   if (!name || typeof name !== 'string' || !name.trim()) {
     return 'Full name is required.';
   }
-  const trimmed = name.trim();
+  const trimmed = name.trim().replace(/\s+/g, ' ');
   if (trimmed.length < 2) {
     return 'Full name must be at least 2 characters.';
   }
   if (trimmed.length > 100) {
     return 'Full name cannot exceed 100 characters.';
+  }
+  if (/[0-9]/.test(trimmed)) {
+    return 'Full name cannot contain numbers.';
+  }
+  if (!VALID_NAME_REGEX.test(trimmed)) {
+    return 'Full name can only contain letters, spaces, periods (.), hyphens (-), and apostrophes (\').';
   }
   return null;
 }

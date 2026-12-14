@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Modal from '../common/Modal';
 import Alert from '../common/Alert';
 import { supabase } from '../../lib/supabase';
@@ -21,27 +21,23 @@ export default function ComplaintFeedbackModal({
   onSubmitted,
 }) {
   const { user } = useAuth();
-  const [rating, setRating] = useState(0);
+  const [rating, setRating] = useState(existingFeedback?.rating || 0);
   const [hoveredRating, setHoveredRating] = useState(0);
-  const [comment, setComment] = useState('');
+  const [comment, setComment] = useState(existingFeedback?.feedback_comment || '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [prevKey, setPrevKey] = useState('');
 
   const isViewOnly = Boolean(existingFeedback);
+  const modalKey = isOpen ? `${complaint?.id || ''}:${existingFeedback?.id || ''}` : '';
 
-  useEffect(() => {
-    if (isOpen) {
-      setError(null);
-      if (existingFeedback) {
-        setRating(existingFeedback.rating || 0);
-        setComment(existingFeedback.feedback_comment || '');
-      } else {
-        setRating(0);
-        setComment('');
-      }
-      setHoveredRating(0);
-    }
-  }, [isOpen, existingFeedback]);
+  if (isOpen && modalKey !== prevKey) {
+    setPrevKey(modalKey);
+    setError(null);
+    setRating(existingFeedback?.rating || 0);
+    setComment(existingFeedback?.feedback_comment || '');
+    setHoveredRating(0);
+  }
 
   if (!complaint) return null;
 

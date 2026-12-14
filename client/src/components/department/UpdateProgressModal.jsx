@@ -5,6 +5,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { triggerExternalComplaintNotification } from '../../lib/notifications';
 import Alert from '../common/Alert';
 
 export default function UpdateProgressModal({
@@ -60,6 +61,7 @@ export default function UpdateProgressModal({
       if (compErr) console.warn('Complaint progress sync notice:', compErr.message);
 
       setSuccess(true);
+      triggerExternalComplaintNotification(complaint.id);
       if (onProgressUpdated) {
         onProgressUpdated({
           ...complaint,

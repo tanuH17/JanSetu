@@ -1,10 +1,11 @@
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { dashboardPathForRole } from '../lib/constants';
 
 export default function GuestRoute() {
   const { user, profile, loading } = useAuth();
+  const location = useLocation();
 
   // Keep showing loader while session is being established or profile is being retrieved
   if (loading || (user && !profile)) {
@@ -16,9 +17,14 @@ export default function GuestRoute() {
     );
   }
 
-  // Once both user and profile are known, redirect directly to their role-specific dashboard
+  // Once both user and profile are known, redirect to preserved deep link or role-specific dashboard
   if (user && profile) {
-    return <Navigate to={dashboardPathForRole(profile.role)} replace />;
+    const from = location.state?.from;
+    const defaultPath = dashboardPathForRole(profile.role);
+    const target = from?.pathname?.startsWith(defaultPath.split('/')[1] ? `/${defaultPath.split('/')[1]}` : '/')
+      ? `${from.pathname}${from.search || ''}`
+      : defaultPath;
+    return <Navigate to={target} replace />;
   }
 
   return <Outlet />;

@@ -2,32 +2,7 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Filter, MapPin, ZoomIn, ZoomOut, RotateCcw, Check } from 'lucide-react';
-import { COMPLAINT_CATEGORIES, COMPLAINT_STATUSES } from '../../lib/constants';
-
-// Default constituency coordinates dictionary for realistic centering
-const CONSTITUENCY_COORDINATES = {
-  'Lucknow Central': [26.8467, 80.9462],
-  'Lucknow Cantt': [26.8200, 80.9300],
-  'Lucknow East': [26.8600, 80.9800],
-  'Lucknow West': [26.8500, 80.8900],
-  'Lucknow North': [26.8900, 80.9500],
-  'Bakshi Kaa Talab': [27.0100, 80.9100],
-  'Sarojini Nagar': [26.7400, 80.8600],
-  'Noida': [28.5355, 77.3910],
-  'Dadri': [28.5500, 77.5500],
-  'Jewar': [28.1300, 77.5600],
-  'Varanasi Cantt': [25.3200, 82.9800],
-  'Varanasi North': [25.3400, 83.0100],
-  'Varanasi South': [25.3000, 83.0000],
-  'Shantinagar': [12.9600, 77.5900],
-  'Shivajinagar': [12.9850, 77.6050],
-  'BTM Layout': [12.9165, 77.6101],
-  'Malleshwaram': [13.0055, 77.5692],
-  'Mysuru Hub': [12.2958, 76.6394],
-  'Krishnaraja': [12.2900, 76.6500],
-  'Chamaraja': [12.3100, 76.6400],
-  'Narasimharaja': [12.3300, 76.6600],
-};
+import { COMPLAINT_CATEGORIES, COMPLAINT_STATUSES, CONSTITUENCY_COORDINATES } from '../../lib/constants';
 
 /**
  * Returns marker color:

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
+import { triggerExternalComplaintNotification } from '../../lib/notifications';
 import Alert from '../common/Alert';
 
 // Fallback department team if DB has no profiles yet
@@ -187,6 +188,7 @@ export default function AssignWorkerModal({
       }
 
       setSuccess(true);
+      triggerExternalComplaintNotification(complaint.id);
       if (onAssigned) {
         onAssigned({
           ...(updatedComplaint || complaint),

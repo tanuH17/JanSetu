@@ -5,7 +5,7 @@ import { publicAuthErrorMessage } from '../lib/authErrors';
 
 const AuthContext = createContext(null);
 
-const PROFILE_SELECT = `
+const PROFILE_BASE_SELECT = `
   id,
   full_name,
   phone_number,
@@ -13,6 +13,35 @@ const PROFILE_SELECT = `
   state,
   district,
   constituency,
+  department_id,
+  designation,
+  bio,
+  avatar_url,
+  preferences,
+  deactivation_requested,
+  is_verified,
+  created_at,
+  updated_at,
+  departments:department_id (
+    id,
+    name,
+    code,
+    jurisdiction
+  )
+`;
+
+const PROFILE_SELECT = `
+  id,
+  full_name,
+  first_name,
+  last_name,
+  phone_number,
+  role,
+  state,
+  district,
+  constituency,
+  ward,
+  locality,
   department_id,
   designation,
   bio,
@@ -75,19 +104,23 @@ export async function resolveAvatarUrl(avatarUrl) {
 
 async function loadProfile(userId, attempts = 3) {
   let lastError = null;
+  let selectCols = PROFILE_SELECT;
   for (let i = 0; i < attempts; i += 1) {
-    const { data, error } = await supabase.from('profiles').select(PROFILE_SELECT).eq('id', userId).maybeSingle();
+    const { data, error } = await supabase.from('profiles').select(selectCols).eq('id', userId).maybeSingle();
     if (!error && data) {
       if (data.avatar_url) {
         data.avatar_url = await resolveAvatarUrl(data.avatar_url);
       }
       return data;
     }
+    if (error && /column .* does not exist/i.test(error.message || '')) {
+      selectCols = PROFILE_BASE_SELECT;
+    }
     lastError = error;
     await new Promise((resolve) => setTimeout(resolve, 400 * (i + 1)));
   }
   if (lastError) {
-    console.warn('Profile fetch failed');
+    console.warn('Profile fetch failed:', lastError.message);
   }
   return null;
 }
@@ -159,7 +192,19 @@ export function AuthProvider({ children }) {
     };
   }, [fetchProfile]);
 
-  const signUpCitizen = async ({ email, password, fullName, phoneNumber, state, district, constituency }) => {
+  const signUpCitizen = async ({
+    email,
+    password,
+    firstName,
+    lastName,
+    fullName,
+    phoneNumber,
+    state,
+    district,
+    constituency,
+    ward,
+    locality,
+  }) => {
     setAuthError(null);
     if (!isSupabaseConfigured) {
       return {
@@ -168,28 +213,93 @@ export function AuthProvider({ children }) {
       };
     }
 
+    const cleanFirst = firstName ? firstName.trim().replace(/\s+/g, ' ') : '';
+    const cleanLast = lastName ? lastName.trim().replace(/\s+/g, ' ') : '';
+    const computedFullName = (fullName || [cleanFirst, cleanLast].filter(Boolean).join(' ')).trim();
+
     const { data, error } = await supabase.auth.signUp({
       email: normalizeEmail(email),
       password,
       options: {
         data: {
-          full_name: fullName.trim(),
+          first_name: cleanFirst || null,
+          last_name: cleanLast || null,
+          full_name: computedFullName,
           phone_number: phoneNumber ? phoneNumber.trim() : null,
           state: state || 'Uttar Pradesh',
           district: district || 'Lucknow',
           constituency: constituency || null,
+          ward: ward || null,
+          locality: locality || null,
         },
         emailRedirectTo: `${window.location.origin}/auth/callback`,
       },
     });
 
     if (error) {
+      if (import.meta.env.DEV) {
+        console.error('[JanSetu Auth] signUpCitizen failed:', {
+          code: error.code,
+          status: error.status,
+          message: error.message,
+        });
+      }
       const message = publicAuthErrorMessage(error, 'signup');
       setAuthError(message);
-      return { data: null, error: { message } };
+      return { data: null, error: { message, code: error.code } };
+    }
+
+    // Supabase returns a user with empty identities when email already exists and confirmation is enabled
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      const message = 'An account with this email address is already registered. Please sign in or reset your password.';
+      setAuthError(message);
+      return { data: null, error: { message, code: 'user_already_exists' } };
+    }
+
+    // If an active session was issued immediately (email confirmation disabled), verify profile creation
+    if (data?.session && data?.user) {
+      const createdProfile = await fetchProfile(data.user.id);
+      if (!createdProfile) {
+        const message =
+          'Your authentication account was created, but your citizen profile could not be loaded from the database. Please ensure database migrations are applied and try signing in.';
+        setAuthError(message);
+        return { data: null, error: { message, code: 'profile_creation_failed' } };
+      }
     }
 
     return { data, error: null };
+  };
+
+  const verifyEmailOtp = async ({ email, token }) => {
+    if (!isSupabaseConfigured) {
+      return { data: null, error: { message: 'Supabase is not configured yet.' } };
+    }
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: normalizeEmail(email),
+      token: String(token || '').trim(),
+      type: 'signup',
+    });
+    if (error) {
+      return { data: null, error: { message: error.message || 'Invalid or expired verification code.' } };
+    }
+    return { data, error: null };
+  };
+
+  const resendVerificationEmail = async (email) => {
+    if (!isSupabaseConfigured) {
+      return { error: { message: 'Supabase is not configured yet.' } };
+    }
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: normalizeEmail(email),
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+      },
+    });
+    if (error) {
+      return { error: { message: error.message || 'Could not resend verification email.' } };
+    }
+    return { error: null };
   };
 
   const signIn = async ({ email, password, expectedRole }) => {
@@ -282,6 +392,8 @@ export function AuthProvider({ children }) {
     isConfigured: isSupabaseConfigured,
     configErrors: supabaseConfigErrors,
     signUpCitizen,
+    verifyEmailOtp,
+    resendVerificationEmail,
     signIn,
     signOut,
     requestPasswordReset,

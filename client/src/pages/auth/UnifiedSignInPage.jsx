@@ -107,8 +107,9 @@ export default function UnifiedSignInPage() {
 
             if (error) return { error: error.message };
 
-            // Determine redirect target
-            const fromPath = location.state?.from?.pathname;
+            // Determine redirect target (preserving deep link search params)
+            const from = location.state?.from;
+            const fromPath = from?.pathname ? `${from.pathname}${from.search || ''}` : null;
             const targetPath = fromPath || dashboardPathForRole(profile?.role);
             navigate(targetPath, { replace: true });
             return {};

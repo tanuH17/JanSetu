@@ -26,7 +26,8 @@ export default function CitizenSignInPage() {
           onSubmit={async ({ email, password }) => {
             const { profile, error } = await signIn({ email, password });
             if (error) return { error: error.message };
-            const fallback = location.state?.from?.pathname;
+            const from = location.state?.from;
+            const fallback = from?.pathname ? `${from.pathname}${from.search || ''}` : null;
             const path = profile?.role === ROLES.CITIZEN && fallback ? fallback : dashboardPathForRole(profile?.role);
             navigate(path, { replace: true });
             return {};

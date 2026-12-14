@@ -39,7 +39,9 @@ export default function RepresentativeSignInPage() {
               expectedRole: ROLES.REPRESENTATIVE,
             });
             if (error) return { error: error.message };
-            navigate(location.state?.from?.pathname || '/representative/dashboard', { replace: true });
+            const from = location.state?.from;
+            const target = from?.pathname ? `${from.pathname}${from.search || ''}` : '/representative/dashboard';
+            navigate(target, { replace: true });
             return {};
           }}
         />

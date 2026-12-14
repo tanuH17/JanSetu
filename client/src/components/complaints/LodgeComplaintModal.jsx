@@ -18,7 +18,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '../../context/AuthContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { JURISDICTIONS, ROLES } from '../../lib/constants';
+import { JURISDICTIONS, ROLES, CONSTITUENCY_COORDINATES, getWardsForConstituency } from '../../lib/constants';
+import { triggerExternalComplaintNotification } from '../../lib/notifications';
 import Alert from '../common/Alert';
 import { removePrivateMedia, uploadPrivateMedia, validateMediaFile } from '../../lib/media';
 
@@ -53,6 +54,8 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
     category: '',
     district: profile?.district || distObj?.name || 'Lucknow',
     constituency: profile?.constituency || (distObj?.constituencies?.[0] ?? ''),
+    ward: profile?.ward || '',
+    locality: profile?.locality || '',
     landmark: '',
     formatted_address: '',
     latitude: null,
@@ -182,8 +185,9 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
   useEffect(() => {
     if (!showPickerMap || !pickerMapRef.current) return;
 
-    const defaultLat = formData.latitude || 26.8467;
-    const defaultLng = formData.longitude || 80.9462;
+    const fallbackCenter = CONSTITUENCY_COORDINATES[formData.constituency] || [26.8467, 80.9462];
+    const defaultLat = formData.latitude || fallbackCenter[0];
+    const defaultLng = formData.longitude || fallbackCenter[1];
 
     if (!pickerMapInstanceRef.current) {
       const map = L.map(pickerMapRef.current, {
@@ -504,6 +508,8 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
         category: formData.category,
         district: formData.district.trim(),
         constituency: formData.constituency.trim(),
+        ward: formData.ward?.trim() || null,
+        locality: formData.locality?.trim() || null,
         landmark: effectiveLandmark,
         formatted_address: (formData.formatted_address || effectiveLandmark).trim(),
         latitude: formData.latitude,
@@ -530,6 +536,7 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
       const createdRecord = data;
 
       setSubmittedData(createdRecord);
+      triggerExternalComplaintNotification(createdRecord.id);
       if (onSuccess && typeof onSuccess === 'function') {
         onSuccess(createdRecord);
       }
@@ -800,7 +807,14 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
                 <select
                   id="complaint-constituency"
                   value={formData.constituency}
-                  onChange={(e) => setFormData({ ...formData, constituency: e.target.value })}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      constituency: e.target.value,
+                      ward: '',
+                      locality: '',
+                    })
+                  }
                   className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   {availableConstituencies.map((c) => (
@@ -811,6 +825,68 @@ export default function LodgeComplaintModal({ isOpen, onClose, onSuccess }) {
                 </select>
               </div>
             </div>
+
+            {/* Optional Ward & Locality for Constituencies like Hubli-Dharwad */}
+            {getWardsForConstituency(formData.constituency).length > 0 && (() => {
+              const wards = getWardsForConstituency(formData.constituency);
+              const selectedWardObj = wards.find((w) => w.ward === formData.ward);
+              const localities = selectedWardObj?.localities || [];
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="complaint-ward" className="block text-xs font-semibold text-slate-700">
+                      Ward
+                    </label>
+                    <select
+                      id="complaint-ward"
+                      value={formData.ward}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          ward: e.target.value,
+                          locality: '',
+                        })
+                      }
+                      className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="">Select Ward</option>
+                      {wards.map((w) => (
+                        <option key={w.ward} value={w.ward}>
+                          {w.ward}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="complaint-locality" className="block text-xs font-semibold text-slate-700">
+                      Locality / Area
+                    </label>
+                    <select
+                      id="complaint-locality"
+                      value={formData.locality}
+                      onChange={(e) => {
+                        const loc = e.target.value;
+                        setFormData((prev) => ({
+                          ...prev,
+                          locality: loc,
+                        }));
+                        if (loc) setLocationSearch(`${loc}, ${formData.constituency}`);
+                      }}
+                      disabled={!formData.ward}
+                      className="w-full text-xs p-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer disabled:bg-slate-50"
+                    >
+                      <option value="">Select Locality</option>
+                      {localities.map((loc) => (
+                        <option key={loc} value={loc}>
+                          {loc}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Location Search, Autocomplete & Interactive Map Picker */}
             <div className="space-y-2.5 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80">

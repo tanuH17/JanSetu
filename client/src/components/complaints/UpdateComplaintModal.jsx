@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { ROLES } from '../../lib/constants';
+import { triggerExternalComplaintNotification } from '../../lib/notifications';
 import { useAuth } from '../../context/AuthContext';
 import StatusBadge from '../common/StatusBadge';
 import Alert from '../common/Alert';
@@ -137,6 +138,7 @@ export default function UpdateComplaintModal({
       const updatePayload = {
         status,
         resolution_notes: notes.trim() || null,
+        rejection_reason: status === 'rejected' ? (complaint.rejection_reason || notes.trim()) : null,
       };
 
       // Representatives can forward / assign department
@@ -160,6 +162,7 @@ export default function UpdateComplaintModal({
       if (!data) throw new Error('The update was not returned by the database. Refresh and verify before retrying.');
       const finalRecord = data;
 
+      triggerExternalComplaintNotification(finalRecord.id);
       setSuccess(true);
       if (onUpdated) onUpdated(finalRecord);
 

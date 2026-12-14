@@ -39,7 +39,9 @@ export default function DepartmentSignInPage() {
               expectedRole: ROLES.DEPARTMENT,
             });
             if (error) return { error: error.message };
-            navigate(location.state?.from?.pathname || '/department/dashboard', { replace: true });
+            const from = location.state?.from;
+            const target = from?.pathname ? `${from.pathname}${from.search || ''}` : '/department/dashboard';
+            navigate(target, { replace: true });
             return {};
           }}
         />

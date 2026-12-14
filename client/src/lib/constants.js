@@ -134,11 +134,145 @@ export const JURISDICTIONS = [
   {
     state: 'Karnataka',
     districts: [
+      { name: 'Dharwad', constituencies: ['Hubli-Dharwad'] },
       { name: 'Bengaluru Urban', constituencies: ['Shantinagar', 'Shivajinagar', 'BTM Layout', 'Malleshwaram'] },
       { name: 'Mysuru', constituencies: ['Krishnaraja', 'Chamaraja', 'Narasimharaja'] },
     ],
   },
 ];
+
+// Reusable Constituency Center Coordinates (shared across all maps & location pickers)
+export const CONSTITUENCY_COORDINATES = {
+  'Hubli-Dharwad': [15.3647, 75.1240],
+  'Dharwad': [15.4589, 75.0078],
+  'Lucknow Central': [26.8467, 80.9462],
+  'Lucknow East': [26.8600, 80.9800],
+  'Lucknow West': [26.8500, 80.8900],
+  'Lucknow Cantonment': [26.8200, 80.9300],
+  'Sarojini Nagar': [26.7400, 80.8600],
+  'Kanpur Cantt': [26.4499, 80.3319],
+  'Kalyanpur': [26.4985, 80.2610],
+  'Govind Nagar': [26.4410, 80.3090],
+  'Arya Nagar': [26.4850, 80.3150],
+  'Varanasi North': [25.3400, 83.0100],
+  'Varanasi South': [25.3000, 83.0000],
+  'Varanasi Cantt': [25.3200, 82.9800],
+  'Rohaniya': [25.2750, 82.9350],
+  'Prayagraj North': [25.4600, 81.8500],
+  'Prayagraj South': [25.4200, 81.8350],
+  'Prayagraj West': [25.4450, 81.8050],
+  'New Delhi': [28.6139, 77.2090],
+  'Delhi Cantt': [28.5920, 77.1430],
+  'R.K. Puram': [28.5640, 77.1750],
+  'Chandni Chowk': [28.6506, 77.2303],
+  'Matia Mahal': [28.6420, 77.2360],
+  'Ballimaran': [28.6530, 77.2240],
+  'Kalkaji': [28.5494, 77.2588],
+  'Malviya Nagar': [28.5345, 77.2110],
+  'Greater Kailash': [28.5482, 77.2380],
+  'Shantinagar': [12.9600, 77.5900],
+  'Shivajinagar': [12.9850, 77.6050],
+  'BTM Layout': [12.9165, 77.6101],
+  'Malleshwaram': [13.0055, 77.5692],
+  'Krishnaraja': [12.2900, 76.6500],
+  'Chamaraja': [12.3100, 76.6400],
+  'Narasimharaja': [12.3300, 76.6600],
+};
+
+// Reusable Wards & Localities per Constituency
+export const CONSTITUENCY_WARDS_LOCALITIES = {
+  'Hubli-Dharwad': [
+    { ward: 'Ward 24 – Vidyanagar', localities: ['Vidyanagar', 'BVB / KLE Campus', 'Shirur Park', 'Tolankere'] },
+    { ward: 'Ward 28 – Keshwapur', localities: ['Keshwapur', 'Kusugal Road', 'Bengeri', 'Madhavpur'] },
+    { ward: 'Ward 35 – Gokul Road', localities: ['Gokul Road', 'Akshay Park', 'Airport Road', 'Tarihal'] },
+    { ward: 'Ward 19 – Unkal & Navanagar', localities: ['Unkal', 'Navanagar', 'Amargol', 'APMC Yard'] },
+    { ward: 'Ward 42 – Deshpande Nagar', localities: ['Deshpande Nagar', 'Koppikar Road', 'Lamington Road', 'Station Road'] },
+    { ward: 'Ward 51 – Old Hubballi', localities: ['Old Hubballi', 'CBT', 'Karwar Road', 'Anand Nagar'] },
+    { ward: 'Ward 10 – Sattur & Rayapur', localities: ['Sattur', 'SDM Medical Area', 'Rayapur', 'Lakamanahalli'] },
+    { ward: 'Ward 05 – Sapthapur & Jubilee Circle', localities: ['Sapthapur', 'Jubilee Circle', 'Subhash Road', 'KCD Circle'] },
+    { ward: 'Ward 08 – Malamaddi & Kelgeri', localities: ['Malamaddi', 'Kelgeri', 'Toll Naka', 'Gandhinagar'] },
+  ],
+};
+
+export function getWardsForConstituency(constituency) {
+  return CONSTITUENCY_WARDS_LOCALITIES[constituency] || [];
+}
+
+export const REJECTION_REASONS = [
+  'Invalid or misleading complaint',
+  'Insufficient or unsatisfactory complaint information',
+  'Mismatch between uploaded photograph and reported issue',
+  'Duplicate or already-logged complaint',
+  'Unable to verify location or issue on inspection',
+];
+
+/**
+ * Computes consistent complaint lifecycle timestamps & resolution duration.
+ * - Unresolved complaints return "Awaiting Resolution".
+ * - Rejected complaints return "Rejected (Not Resolved)".
+ * - Resolved complaints compute exact days between created_at and resolved_at.
+ */
+export function getResolutionMetrics(complaint) {
+  if (!complaint) {
+    return {
+      submittedAt: null,
+      assignedAt: null,
+      workStartedAt: null,
+      resolvedAt: null,
+      resolutionDays: null,
+      resolutionLabel: 'Awaiting Resolution',
+    };
+  }
+
+  const submittedAt = complaint.created_at ? new Date(complaint.created_at) : null;
+  const assignedAt = complaint.assigned_at ? new Date(complaint.assigned_at) : null;
+  const workStartedAt = complaint.work_started_at ? new Date(complaint.work_started_at) : null;
+  const resolvedAt = complaint.resolved_at ? new Date(complaint.resolved_at) : null;
+
+  if (complaint.status === 'rejected') {
+    return {
+      submittedAt,
+      assignedAt,
+      workStartedAt,
+      resolvedAt: null,
+      resolutionDays: null,
+      resolutionLabel: 'Rejected (Not Resolved)',
+    };
+  }
+
+  if (complaint.status !== 'resolved' || !submittedAt || !resolvedAt) {
+    return {
+      submittedAt,
+      assignedAt,
+      workStartedAt,
+      resolvedAt: null,
+      resolutionDays: null,
+      resolutionLabel: 'Awaiting Resolution',
+    };
+  }
+
+  const diffMs = Math.max(0, resolvedAt.getTime() - submittedAt.getTime());
+  const diffHours = diffMs / (1000 * 60 * 60);
+  const diffDaysExact = diffMs / (1000 * 60 * 60 * 24);
+
+  let resolutionLabel;
+  if (diffHours < 24) {
+    const hrs = Math.max(1, Math.round(diffHours));
+    resolutionLabel = `Same Day (${hrs} hr${hrs === 1 ? '' : 's'})`;
+  } else {
+    const rounded = Number(diffDaysExact.toFixed(1));
+    resolutionLabel = `${rounded} day${rounded === 1 ? '' : 's'}`;
+  }
+
+  return {
+    submittedAt,
+    assignedAt,
+    workStartedAt,
+    resolvedAt,
+    resolutionDays: Number(diffDaysExact.toFixed(2)),
+    resolutionLabel,
+  };
+}
 
 export function dashboardPathForRole(role) {
   return ROLE_CONFIG[role]?.dashboardPath || ROLE_CONFIG[ROLES.CITIZEN].dashboardPath;

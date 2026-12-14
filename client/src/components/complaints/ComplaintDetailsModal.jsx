@@ -12,9 +12,13 @@ import {
   ExternalLink,
   Image,
   ThumbsUp,
+  Clock,
+  XCircle,
 } from 'lucide-react';
 import StatusBadge from '../common/StatusBadge';
 import { resolvePrivateMediaUrl } from '../../lib/media';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { getResolutionMetrics } from '../../lib/constants';
 
 // Status timeline definition — in display order
 const TIMELINE_STEPS = [
@@ -117,6 +121,7 @@ export default function ComplaintDetailsModal({
 }) {
   const [copied, setCopied] = useState(false);
   const [mediaViews, setMediaViews] = useState({ key: '', attachments: [], resolution: null });
+  const [historyLogs, setHistoryLogs] = useState([]);
 
   const rawPaths = Array.isArray(complaint?.media_paths) && complaint.media_paths.length > 0
     ? complaint.media_paths
@@ -146,12 +151,28 @@ export default function ComplaintDetailsModal({
         });
       }
     });
+
+    if (isOpen && complaint?.id && isSupabaseConfigured) {
+      supabase
+        .from('complaint_status_history')
+        .select('*')
+        .eq('complaint_id', complaint.id)
+        .order('created_at', { ascending: false })
+        .then(({ data }) => {
+          if (active && Array.isArray(data)) {
+            setHistoryLogs(data);
+          }
+        })
+        .catch(() => {});
+    }
+
     return () => { active = false; };
-  }, [complaint?.id, rawPathsKey, complaint?.resolution_attachment_url, mediaKey]);
+  }, [isOpen, complaint?.id, rawPathsKey, complaint?.resolution_attachment_url, mediaKey]);
 
   if (!isOpen || !complaint) return null;
 
   const isRejected = complaint.status === 'rejected';
+  const resolutionMetrics = getResolutionMetrics(complaint);
   const attachmentItems = mediaViews.key === mediaKey ? mediaViews.attachments : [];
   const resolutionViewUrl = mediaViews.key === mediaKey ? mediaViews.resolution : null;
   const currentStepIndex = STATUS_STEP_INDEX[complaint.status] ?? 0;
@@ -263,6 +284,72 @@ export default function ComplaintDetailsModal({
                   Priority: {complaint.priority}
                 </span>
               ) : null}
+            </div>
+          </div>
+
+          {/* Rejection Banner if Rejected */}
+          {isRejected && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-1 text-xs">
+              <div className="font-bold text-rose-800 flex items-center gap-1.5">
+                <XCircle className="w-4 h-4 text-rose-600" />
+                <span>Complaint Rejected / Cancelled</span>
+              </div>
+              {complaint.rejection_reason && (
+                <p className="text-rose-900 font-medium">Reason: {complaint.rejection_reason}</p>
+              )}
+              {complaint.resolution_notes && (
+                <p className="text-rose-700 leading-relaxed">{complaint.resolution_notes}</p>
+              )}
+            </div>
+          )}
+
+          {/* Resolution Time & Lifecycle Timestamps */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-blue-500" /> Resolution Time Tracking
+              </h4>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                  complaint.status === 'resolved'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : isRejected
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                }`}
+              >
+                {resolutionMetrics.resolutionLabel}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-[11px]">
+              <div>
+                <div className="text-slate-400 font-semibold">Submitted</div>
+                <div className="font-bold text-slate-800">
+                  {resolutionMetrics.submittedAt ? resolutionMetrics.submittedAt.toLocaleDateString() : '—'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400 font-semibold">Assigned</div>
+                <div className="font-bold text-slate-800">
+                  {resolutionMetrics.assignedAt ? resolutionMetrics.assignedAt.toLocaleDateString() : 'Pending'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400 font-semibold">Work Started</div>
+                <div className="font-bold text-slate-800">
+                  {resolutionMetrics.workStartedAt ? resolutionMetrics.workStartedAt.toLocaleDateString() : 'Pending'}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400 font-semibold">Resolved</div>
+                <div className="font-bold text-slate-800">
+                  {resolutionMetrics.resolvedAt
+                    ? resolutionMetrics.resolvedAt.toLocaleDateString()
+                    : isRejected
+                    ? 'Rejected'
+                    : 'Awaiting'}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -378,11 +465,40 @@ export default function ComplaintDetailsModal({
               <InfoRow
                 icon={MapPin}
                 label="Location"
-                value={complaint.formatted_address || `${complaint.landmark || ''}, ${complaint.constituency || ''}, ${complaint.district || ''}`}
+                value={
+                  complaint.formatted_address ||
+                  [complaint.landmark, complaint.locality, complaint.ward, complaint.constituency, complaint.district]
+                    .filter(Boolean)
+                    .join(', ')
+                }
               />
               <InfoRow icon={CalendarDays} label="Reported On" value={new Date(complaint.created_at).toLocaleDateString()} />
             </div>
           </div>
+
+          {/* Complete Complaint History Log */}
+          {historyLogs.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Activity &amp; Status History ({historyLogs.length})
+              </h4>
+              <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                {historyLogs.map((log) => (
+                  <div key={log.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-[11px] flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <span className="font-bold text-slate-800 capitalize">
+                        {(log.new_status || log.event_type || 'update').replace(/_/g, ' ')}
+                      </span>
+                      {log.note && <p className="text-slate-600">{log.note}</p>}
+                    </div>
+                    <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                      {new Date(log.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer */}
